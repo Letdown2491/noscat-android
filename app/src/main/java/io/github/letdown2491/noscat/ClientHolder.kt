@@ -719,8 +719,10 @@ object ClientHolder {
     }
 
     fun logLine(line: String) {
-        Log.d("noscat", line)
+        // Logged once, on the main thread (a line from another thread
+        // comes back here through the post).
         if (Looper.myLooper() == Looper.getMainLooper()) {
+            Log.d("noscat", line)
             log.add(0, line)
             if (log.size > 200) log.removeAt(log.size - 1)
         } else {
