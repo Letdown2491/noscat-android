@@ -10,12 +10,13 @@ Status: chat, file send/receive, port forwards to a member's services,
 clipboard sharing, joining a mesh by scanning a member's QR, and (new in
 0.6) terminals on the mesh's computers and a choice of who may send things
 to the phone. Version 0.7.1 runs Noscat 0.7.1 (the `noscat-ffi` crate from
-crates.io); `./scripts/build-native.sh local` builds against unreleased
-changes in a local Noscat checkout. Roadmap and agent guidance in
+crates.io). The main branch uses 0.8.0's surface (named services), so
+until 0.8.0 is released it builds only against a local Noscat checkout:
+`./scripts/build-native.sh local`. Roadmap and agent guidance in
 [AGENTS.md](AGENTS.md).
 
 <p align="center">
-  <img src="docs/devices.png" width="260" alt="Devices: this phone and the other devices, each with send a file, forward and share clipboard">
+  <img src="docs/devices.png" width="260" alt="Devices: this phone and the other devices, each with send a file and share clipboard">
   <img src="docs/chat.png" width="260" alt="A conversation with another device">
   <img src="docs/files.png" width="260" alt="Files: a sent file marked delivered">
 </p>
@@ -111,7 +112,7 @@ where it should differ. The choice stays on the phone.
 Each device's dot says whether data can reach it: **green**, connected now;
 **amber**, online (its announcements arrive) but nothing can connect, usually
 because it is on another network and no member is reachable from the
-internet; **red**, offline.
+internet; **grey**, offline.
 
 ## Building
 

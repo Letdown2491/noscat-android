@@ -112,6 +112,17 @@ object AppPrefs {
     // is never read, so an upgraded phone joins the new mesh again.
     private const val KEY_MESH = "device_dir"
 
+    /** A random token only this app knows: notification taps carry it,
+     * so another app cannot steer the app (the launcher activity is
+     * exported) by sending the same extras. */
+    fun navToken(context: Context): String {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs.getString("nav_token", null)?.let { return it }
+        val token = java.util.UUID.randomUUID().toString()
+        prefs.edit().putString("nav_token", token).apply()
+        return token
+    }
+
     /** Path of the imported mesh device dir, or null when not joined. */
     fun meshDir(context: Context): String? {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

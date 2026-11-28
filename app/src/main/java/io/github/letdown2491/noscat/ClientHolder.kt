@@ -110,6 +110,33 @@ object ClientHolder {
         private set
 
     /** Refresh the cached roster (called after a successful member fetch). */
+    /** One thread writes the app's files, in order (a burst of saves
+     * cannot land out of order), each atomically: AtomicFile keeps the
+     * previous file until the new one is whole, so a kill mid-write loses
+     * the change, never the history. */
+    private val writer = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    private fun writeLater(f: File, text: String) = writer.execute {
+        val af = android.util.AtomicFile(f)
+        runCatching {
+            val out = af.startWrite()
+            try {
+                out.write(text.toByteArray())
+                af.finishWrite(out)
+            } catch (e: Throwable) {
+                af.failWrite(out)
+                throw e
+            }
+        }.onFailure { Log.w("noscat", "could not save ${f.name}: $it") }
+    }
+
+    /** Delete a file [writeLater] writes, after the writes already queued. */
+    private fun deleteLater(f: File) = writer.execute { android.util.AtomicFile(f).delete() }
+
+    /** Read a file [writeLater] wrote (restoring its backup when a write
+     * was cut short). */
+    private fun readFile(f: File): String = String(android.util.AtomicFile(f).readFully())
+
     fun cacheRoster(list: List<MeshMember>) {
         roster = list
         rosterAgeBase = System.currentTimeMillis()
@@ -128,7 +155,8 @@ object ClientHolder {
                         ?: put("lastSeenSecs", JSONObject.NULL)
                 })
             }
-            rosterFile.writeText(
+            writeLater(
+                rosterFile,
                 JSONObject().apply {
                     put("fetchedAt", rosterAgeBase)
                     put("members", arr)
@@ -138,7 +166,7 @@ object ClientHolder {
     }
 
     private fun loadRoster(): List<MeshMember>? = runCatching {
-        val o = JSONObject(rosterFile.readText())
+        val o = JSONObject(readFile(rosterFile))
         rosterAgeBase = o.optLong("fetchedAt", 0L)
         val arr = o.getJSONArray("members")
         List(arr.length()) { i ->
@@ -187,6 +215,7 @@ object ClientHolder {
         val gen = syncGen.get()
         syncing = true
         Thread {
+          try {
             val res = runCatching { meshSync(dir, waitSecs, null) }
                 // meshSync returns membership only (no advert data);
                 // enrich with names and presence from the per-device
@@ -202,8 +231,8 @@ object ClientHolder {
                         }
                         .getOrDefault(synced)
                 }
-            syncBusy.set(false)
-            syncing = false
+            // A disconnect or forget meanwhile: this is the old mesh's view.
+            if (gen != syncGen.get()) return@Thread
             res.fold(
                 { fetched ->
                     // A relay fetch can come back empty for a peer (no
@@ -231,12 +260,17 @@ object ClientHolder {
                             m
                         }
                     }
-                    roster = merged.filter { it.npub != myNpub }.displayOrder()
-                    cacheRoster(roster!!)
+                    cacheRoster(merged.filter { it.npub != myNpub }.displayOrder())
                     client?.let(::readMeshName)
                 },
-                { if (gen == syncGen.get()) logLine("sync failed: ${it.message}") },
+                { logLine("sync failed: ${it.message}") },
             )
+          } finally {
+            // Last: forget waits on this before deleting the directory,
+            // and must not race the results being applied.
+            syncing = false
+            syncBusy.set(false)
+          }
         }.start()
     }
 
@@ -271,7 +305,7 @@ object ClientHolder {
     private fun loadChats() {
         val f = chatsFile() ?: return
         runCatching {
-            val o = JSONObject(f.readText())
+            val o = JSONObject(readFile(f))
             for (peer in o.keys()) {
                 val a = o.getJSONArray(peer)
                 chatWith(peer).addAll(
@@ -305,7 +339,7 @@ object ClientHolder {
         }
         val text = json.toString()
         val f = chatsFile() ?: return@Runnable
-        Thread { runCatching { f.writeText(text) } }.start()
+        writeLater(f, text)
     }
 
     /** Save the chats soon (coalesces a burst of messages into one write). */
@@ -399,7 +433,7 @@ object ClientHolder {
                 if (inForeground) toast(ctx, text) else Notifier.file(ctx, "File transfer failed", scrub(event.error))
             }
             is Event.TransferPartial ->
-                if (inForeground) toast(ctx, "${File(event.path).name.removeSuffix(".noscat-part")} is incomplete; sending it again resumes it")
+                if (inForeground) toast(ctx, "${partialShownName(event.path)} is incomplete; sending it again resumes it")
             is Event.JoinRequest ->
                 if (joinRequests.any { it.npub == event.peer }) Notifier.join(ctx, event.peer, event.name)
             else -> {}
@@ -422,17 +456,23 @@ object ClientHolder {
      * node comes up and on ServicesChanged. The phone offers none. */
     val meshServices = mutableStateListOf<MeshService>()
 
-    /** Peers a clipboard share is in flight to; ChatDelivered for one of
-     * these completes a share (and toasts) rather than a chat bubble. */
+    private const val JOIN_REQUESTS_MAX = 16
+
+    /** Peers a clipboard share is in flight to (main thread only);
+     * ChatDelivered for one of these completes a share (and toasts)
+     * rather than a chat bubble. */
     private val pendingClipboard = mutableSetOf<String>()
 
-    /** Peers with a live tunnel right now (Compose observable). The
-     * presence dot on the device and chat rows reads this. One-shot
-     * tunnels (chat, file sends) blink up and down in a moment, so a
-     * close only clears the dot a minute later: "reached recently"
-     * reads better than a flicker. */
-    val liveTunnels = mutableStateMapOf<String, Boolean>()
-    private val pendingClose = HashMap<String, Runnable>()
+    /** Main thread: settle the newest outgoing bubble to [peer] still
+     * pending (never one already delivered or failed). */
+    private fun settleNewestPending(peer: String, settle: (ChatMsg) -> ChatMsg) {
+        val msgs = chats[peer] ?: return
+        val idx = msgs.indexOfLast { it.outgoing && !it.delivered && !it.failed }
+        if (idx >= 0) {
+            msgs[idx] = settle(msgs[idx])
+            chatsChanged()
+        }
+    }
 
     /** True once the node is listening on the relays. Until this flips,
      * relay-backed work (advert lookups, roster sync) returns nothing:
@@ -503,7 +543,7 @@ object ClientHolder {
     private fun loadTransfers() {
         val f = transfersFile() ?: return
         val list = runCatching {
-            val a = JSONArray(f.readText())
+            val a = JSONArray(readFile(f))
             (0 until a.length()).map { TransferEntry.fromJson(a.getJSONObject(it)) }
         }.getOrDefault(emptyList())
         transfers.clear()
@@ -526,7 +566,7 @@ object ClientHolder {
         }
         val json = JSONArray().apply { transfers.forEach { put(it.toJson()) } }.toString()
         val f = transfersFile() ?: return
-        Thread { runCatching { f.writeText(json) } }.start()
+        writeLater(f, json)
     }
 
     /** Update the live entry for a client transfer id (main thread). */
@@ -716,11 +756,15 @@ object ClientHolder {
                 object : EventListener {
                     override fun onEvent(event: Event) {
                         if (event !is Event.TerminalOutput) logLine(render(event))
-                        onEventState(event)
-                        // Transfers, chats and join requests complete out of
-                        // band: a pop-up or a notification, with names.
-                        // Posted so it runs after onEventState's updates.
-                        main.post { announce(event) }
+                        // State is the main thread's (rule 5): this is the
+                        // Rust callback thread.
+                        main.post {
+                            onEventState(event)
+                            // Transfers, chats and join requests complete out
+                            // of band: a pop-up or a notification, with names.
+                            // Posted so it runs after onEventState's updates.
+                            main.post { announce(event) }
+                        }
                     }
                 },
             )
@@ -739,6 +783,9 @@ object ClientHolder {
                     try {
                         val out = outDir()
                         c.up(out, null)
+                        // Restarted or disconnected meanwhile: this client
+                        // is not the one running.
+                        if (client !== c) return@Thread
                         upSince = System.currentTimeMillis()
                         nodeUp = true
                         startRosterSyncLoop()
@@ -759,7 +806,7 @@ object ClientHolder {
     /** The directory inbound files land in (the inbox). */
     fun outDir(): String {
         val ctx = appContext ?: error("ClientHolder.init not called")
-        return (ctx.getExternalFilesDir(null) ?: ctx.filesDir).absolutePath
+        return inboxDir(ctx).absolutePath
     }
 
     /** Keeps the transfer progress and chat state in step with the events. */
@@ -818,43 +865,18 @@ object ClientHolder {
                 chatsChanged()
             }
             is Event.ChatDelivered -> {
-                // The member acknowledged it: mark the newest
-                // optimistic bubble. Also completes a clipboard share,
-                // which rides the same wire shape.
-                val msgs = chats[event.peer]
-                if (msgs != null) {
-                    val idx = msgs.indexOfLast { it.outgoing && !it.delivered && !it.failed }
-                    if (idx >= 0) msgs[idx] = msgs[idx].copy(delivered = true)
-                    chatsChanged()
-                }
-                if (pendingClipboard.remove(event.peer) != null) {
-                    Toast.makeText(
-                        appContext,
-                        "clipboard delivered",
-                        Toast.LENGTH_SHORT,
-                    ).show()
+                // The member acknowledged it. A clipboard share rides the
+                // same wire shape: its acknowledgement completes the share,
+                // and must not mark a chat bubble the member may never
+                // have got.
+                if (pendingClipboard.remove(event.peer)) {
+                    Toast.makeText(appContext, "Clipboard delivered", Toast.LENGTH_SHORT).show()
+                } else {
+                    settleNewestPending(event.peer) { it.copy(delivered = true) }
                 }
             }
-            is Event.ForwardStopped -> {
-                forwards.removeAll { it.id == event.id }
-                logLine(
-                    if (event.error != null) "forward ${event.id} failed: ${event.error}"
-                    else "forward ${event.id} stopped",
-                )
-            }
-            is Event.TunnelUp -> {
-                pendingClose.remove(event.peer)?.let { main.removeCallbacks(it) }
-                liveTunnels[event.peer] = true
-            }
-            is Event.TunnelClosed -> {
-                pendingClose.remove(event.peer)?.let { main.removeCallbacks(it) }
-                val clear = Runnable {
-                    pendingClose.remove(event.peer)
-                    liveTunnels[event.peer] = false
-                }
-                pendingClose[event.peer] = clear
-                main.postDelayed(clear, 60_000)
-            }
+            is Event.ForwardStopped -> forwards.removeAll { it.id == event.id }
+            is Event.TunnelUp, is Event.TunnelClosed -> {}
             is Event.Clipboard -> {
                 // A peer shared their clipboard: it becomes ours. This is
                 // the receiving end of the row "paste" action.
@@ -862,23 +884,14 @@ object ClientHolder {
                 logLine("clipboard updated by ${event.peer.take(16)}... (${event.text.length} chars)")
             }
             is Event.ChatFailed -> {
-                // Mark the newest pending optimistic bubble (never one
-                // already delivered).
-                val msgs = chats[event.peer] ?: return
-                val idx = msgs.indexOfLast { it.outgoing && !it.delivered && !it.failed }
-                if (idx >= 0) msgs[idx] = msgs[idx].copy(failed = true)
-                chatsChanged()
+                // A failed clipboard share is not a chat bubble either.
+                if (!pendingClipboard.remove(event.peer)) settleNewestPending(event.peer) { it.copy(failed = true) }
             }
             is Event.Listening -> {
                 // Serve side is up; render() logs it, nothing to track.
             }
-            is Event.Stopped -> {
-                // A background op (listener, expose, forward) stopped.
-                logLine(
-                    if (event.error != null) "${event.what} stopped: ${event.error}"
-                    else "${event.what} stopped",
-                )
-            }
+            // render() logs it; nothing to track.
+            is Event.Stopped -> {}
             // Membership and presence changes: the running client is the
             // source of truth, so a sync reads it straight back.
             is Event.MeshJoined, is Event.Roster, is Event.MemberSeen,
@@ -893,23 +906,30 @@ object ClientHolder {
                 terminal?.takeIf { it.peer == event.peer && it.state == RemoteTerminal.State.Opening }
                     ?.state = RemoteTerminal.State.Waiting
             }
-            // One terminal at a time: output before its handle arrives
-            // (the reader starts first) belongs to the one opening.
+            // Output and exits for the terminal's session go to it. Ones
+            // that beat its handle to the main thread (the reader starts
+            // first) wait by session id until the handle says which is
+            // its own: a late event of a closed terminal must not be
+            // taken by the next one.
             is Event.TerminalOutput -> main.post {
-                terminal?.takeIf { it.session == null || it.session == event.session }?.let {
-                    it.session = event.session
-                    it.onOutput(event.data)
+                val t = terminal
+                when {
+                    t != null && t.session == event.session -> t.onOutput(event.data)
+                    t != null && t.session == null -> earlyTerminal(event.session).output.add(event.data)
                 }
             }
             is Event.TerminalExited -> main.post {
-                terminal?.takeIf { it.session == null || it.session == event.session }?.ended(
-                    when {
-                        event.code == null -> "Connection lost: ${event.error ?: "unknown error"}"
-                        event.code == 0 -> "The session ended"
-                        event.code == -1 -> "${terminal?.name ?: "The device"} ended the session"
-                        else -> "The session ended (exit ${event.code})"
-                    },
-                )
+                val t = terminal
+                val text = when {
+                    event.code == null -> "Connection lost: ${event.error ?: "unknown error"}"
+                    event.code == 0 -> "The session ended"
+                    event.code == -1 -> "${t?.name ?: "The device"} ended the session"
+                    else -> "The session ended (exit ${event.code})"
+                }
+                when {
+                    t != null && t.session == event.session -> t.ended(text)
+                    t != null && t.session == null -> earlyTerminal(event.session).exit = text
+                }
             }
             // A device that scanned this phone's QR asks to join: the app
             // shows Approve / Decline, and a notification (announce).
@@ -920,6 +940,9 @@ object ClientHolder {
                     if (i >= 0) {
                         joinRequests[i] = joinRequests[i].copy(name = event.name)
                     } else {
+                        // Anyone who knows this phone's ID can ask: keep
+                        // the newest few.
+                        if (joinRequests.size >= JOIN_REQUESTS_MAX) joinRequests.removeAt(0)
                         joinRequests.add(JoinReq(event.peer, event.name))
                     }
                 }
@@ -936,10 +959,13 @@ object ClientHolder {
         unread.remove(peer)
     }
 
-    /** Delete a received inbox file; bumps the inbox so the list refreshes. */
     /** The received-files inbox (external storage when available). */
+    /** Where received files land: the app's external files dir, or (no
+     * external storage) a folder of its own in internal storage, never the
+     * files dir itself (the app's own files would show as received, and
+     * FileProvider shares only these two). */
     fun inboxDir(context: Context): File =
-        context.getExternalFilesDir(null) ?: context.filesDir
+        context.getExternalFilesDir(null) ?: File(context.filesDir, "inbox").apply { mkdirs() }
 
     /** Deleted files wait here: restorable while the app lives, purged at
      * the next start. */
@@ -1003,7 +1029,7 @@ object ClientHolder {
             try {
                 c.sendClipboard(peer, text)
             } catch (t: Throwable) {
-                pendingClipboard.remove(peer)
+                main.post { pendingClipboard.remove(peer) }
                 logLine("clipboard send failed: $t")
             }
         }.start()
@@ -1097,12 +1123,7 @@ object ClientHolder {
                 c.sendChat(peer, text)
             } catch (t: Throwable) {
                 logLine("chat failed to start: $t")
-                main.post {
-                    val msgs = chatWith(peer)
-                    val idx = msgs.indexOfLast { it.outgoing && !it.delivered && !it.failed }
-                    if (idx >= 0) msgs[idx] = msgs[idx].copy(failed = true)
-                    chatsChanged()
-                }
+                main.post { settleNewestPending(peer) { it.copy(failed = true) } }
             }
         }.start()
     }
@@ -1149,6 +1170,9 @@ object ClientHolder {
     @Synchronized
     fun disconnect(context: Context) {
         AppPrefs.setDisconnected(context, true)
+        // Nothing to keep alive while disconnected: no ongoing
+        // notification, and none of Android 15's daily allowance spent.
+        NoscatService.stop(context)
         offline = true
         syncGen.incrementAndGet() // stop the roster sync loop
         closeClient()
@@ -1158,16 +1182,19 @@ object ClientHolder {
         forwards.clear()
         forwardServices.clear()
         meshServices.clear()
-        pendingClipboard.clear()
-        main.post { liveTunnels.clear() }
+        main.post { pendingClipboard.clear() }
     }
 
     /** Undo [disconnect]: run the device again. Blocking. */
     fun reconnect(context: Context): NoscatClient? {
         AppPrefs.setDisconnected(context, false)
         offline = false
-        return startFromPrefs(context)
+        return startFromPrefs(context).also { NoscatService.startIfWanted(context) }
     }
+
+    /** A join is waiting for its invitation (meshJoin holds the device
+     * directory until it returns, even when its screen was left). */
+    var joinInFlight by mutableStateOf(false)
 
     /**
      * Forget the mesh: leave it (the other members remove this phone; with
@@ -1196,7 +1223,7 @@ object ClientHolder {
         // before deleting the directory under it.
         repeat(100) { if (syncBusy.get()) Thread.sleep(100) }
         roster = null
-        runCatching { rosterFile.delete() }
+        deleteLater(rosterFile)
         dir?.let { File(it).deleteRecursively() }
         AppPrefs.setMeshDir(context, null)
         AppPrefs.setDisconnected(context, false)
@@ -1230,22 +1257,10 @@ object ClientHolder {
         forwards.clear()
         forwardServices.clear()
         meshServices.clear()
-        pendingClipboard.clear()
+        main.post { pendingClipboard.clear() }
         // A stale persisted roster would show mesh peers while standalone.
-        runCatching { rosterFile.delete() }
+        deleteLater(rosterFile)
         return getOrStart(secretHex, meshDir)
-    }
-
-    /**
-     * Restart on the config prefs currently hold (identity, mesh, device
-     * name), for changes that only apply at client start, like a rename.
-     */
-    @Synchronized
-    fun restartFromPrefs(context: Context): NoscatClient? {
-        syncGen.incrementAndGet()
-        closeClient()
-        roster = null
-        return startFromPrefs(context)
     }
 
     fun render(event: Event): String = when (event) {
@@ -1263,7 +1278,8 @@ object ClientHolder {
             "transfer incomplete: ${File(event.path).name} (kept as a partial)"
         is Event.TransferCancelled ->
             "transfer cancelled: ${File(event.path).name} (receiver keeps the partial)"
-        is Event.ChatMessage -> "message from ${event.peer}: ${event.text}"
+        // Never the text: this log goes to logcat and into bug reports.
+        is Event.ChatMessage -> "message from ${event.peer.take(12)}... (${event.text.length} chars)"
         is Event.ChatDelivered -> "delivered: ${event.peer}"
         is Event.ChatFailed -> "message not delivered: ${event.peer}: ${event.error}"
         is Event.ForwardStopped ->
@@ -1302,7 +1318,23 @@ object ClientHolder {
      * its size ([RemoteTerminal.onSize]). */
     fun openTerminal(peer: String, name: String) {
         terminal?.close()
+        earlyTerminals.clear()
         terminal = RemoteTerminal(peer, name)
+    }
+
+    /** What arrived for a session before its handle did (main thread). */
+    private class EarlyTerminal {
+        val output = ArrayList<ByteArray>()
+        var exit: String? = null
+    }
+
+    private val earlyTerminals = HashMap<ULong, EarlyTerminal>()
+
+    private fun earlyTerminal(session: ULong): EarlyTerminal {
+        // A few sessions at most: one opening, and late ones of closed
+        // terminals.
+        if (earlyTerminals.size >= 4 && session !in earlyTerminals) earlyTerminals.clear()
+        return earlyTerminals.getOrPut(session) { EarlyTerminal() }
     }
 
     fun closeTerminal() {
@@ -1317,9 +1349,16 @@ object ClientHolder {
         Thread {
             try {
                 val h = c.openTerminal(t.peer, cols.toUShort(), rows.toUShort())
+                val id = h.id()
                 main.post {
                     terminalRefused.remove(t.peer)
-                    t.started(h)
+                    t.started(h, id)
+                    // What arrived for this session before its handle.
+                    earlyTerminals.remove(id)?.let { early ->
+                        early.output.forEach { t.onOutput(it) }
+                        early.exit?.let { t.ended(it) }
+                    }
+                    earlyTerminals.clear()
                 }
             } catch (e: Throwable) {
                 val msg = e.message.orEmpty()

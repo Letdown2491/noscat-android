@@ -25,6 +25,8 @@ object Notifier {
     /** Intent extras: what to open when a notification is tapped. */
     const val EXTRA_CHAT = "open_chat"
     const val EXTRA_TAB = "open_tab"
+    /** Carries [AppPrefs.navToken]: extras without it are ignored. */
+    const val EXTRA_TOKEN = "open_token"
 
     private fun manager(ctx: Context): NotificationManager? {
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -45,6 +47,7 @@ object Notifier {
             code,
             Intent(ctx, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(EXTRA_TOKEN, AppPrefs.navToken(ctx))
                 fill()
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
@@ -62,6 +65,15 @@ object Notifier {
                 .setContentTitle(name)
                 .setContentText(text)
                 .setStyle(Notification.BigTextStyle().bigText(text))
+                // On a locked screen: who wrote, not what.
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
+                .setPublicVersion(
+                    Notification.Builder(ctx, CHAT)
+                        .setSmallIcon(android.R.drawable.stat_notify_chat)
+                        .setContentTitle(name)
+                        .setContentText("New message")
+                        .build(),
+                )
                 .setAutoCancel(true)
                 .setContentIntent(open(ctx, id) { putExtra(EXTRA_CHAT, peer) })
                 .build(),

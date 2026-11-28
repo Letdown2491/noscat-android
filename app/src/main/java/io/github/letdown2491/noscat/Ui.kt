@@ -234,7 +234,7 @@ fun agoText(secs: Long): String = when {
     else -> (secs / 86_400).let { "$it day${if (it == 1L) "" else "s"} ago" }
 }
 
-/** Current time, ticking every 30 s so presence ages while on screen. */
+/** Current time, ticking every 15 s so presence ages while on screen. */
 @Composable
 fun rememberNow(): Long {
     val now by androidx.compose.runtime.produceState(System.currentTimeMillis()) {

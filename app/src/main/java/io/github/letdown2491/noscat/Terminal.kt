@@ -123,14 +123,18 @@ class RemoteTerminal(val peer: String, val name: String) {
         view?.invalidate()
     }
 
-    /** Main thread. */
-    fun started(h: Terminal) {
+    /** Main thread; [id] is the handle's session id, read on the worker
+     * (an FFI call). */
+    fun started(h: Terminal, id: ULong) {
         if (state == State.Ended) {
-            io.execute { runCatching { h.end(); h.close() } }
+            // Closed while the member was still deciding: io is shut down
+            // already (executing on it would throw), so end it on a thread
+            // of its own, which also ends the session on the member.
+            Thread { runCatching { h.end(); h.close() } }.start()
             return
         }
         handle = h
-        session = h.id()
+        session = id
         state = State.Open
         view?.let { v -> emulator?.let { e -> onSize(e.mColumns, e.mRows) }; v.invalidate(); v.showKeyboard() }
     }
@@ -216,6 +220,18 @@ class RemoteTerminalView(context: Context, private val t: RemoteTerminal) : View
         isFocusable = true
         isFocusableInTouchMode = true
         setBackgroundColor(android.graphics.Color.BLACK)
+        t.view = this
+    }
+
+    // The terminal outlives a destroyed Activity (it lives in
+    // ClientHolder); it must not keep the Activity through this view.
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        if (t.view === this) t.view = null
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
         t.view = this
     }
 

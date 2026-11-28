@@ -74,7 +74,9 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -92,8 +94,14 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         ClientHolder.init(this)
         ThemeState.load(this)
-        NoscatService.start(this)
-        NavRequest.from(intent)
+        // A device in a mesh runs in the foreground service, which starts
+        // the client; otherwise (not joined, or disconnected) nothing
+        // needs to keep running once the app is gone, so the client runs
+        // for the activity only.
+        if (!NoscatService.startIfWanted(this)) {
+            kotlin.concurrent.thread(name = "noscat-start") { ClientHolder.startFromPrefs(this) }
+        }
+        NavRequest.from(this, intent)
         // Android 13+: notifications (messages, files, join requests) need
         // the user's yes; asked once, the app works either way.
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
@@ -107,12 +115,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        NavRequest.from(intent)
+        NavRequest.from(this, intent)
     }
 
     override fun onStart() {
         super.onStart()
         ClientHolder.inForeground = true
+        // Back after the system stopped the service (Android 15's daily
+        // limit for its type): run it again now that the app is visible.
+        NoscatService.startIfWanted(this)
     }
 
     override fun onStop() {
@@ -126,8 +137,10 @@ object NavRequest {
     var chat by mutableStateOf<String?>(null)
     var tab by mutableStateOf<String?>(null)
 
-    fun from(intent: Intent?) {
+    fun from(context: Context, intent: Intent?) {
         intent ?: return
+        // Only this app's own notifications (see AppPrefs.navToken).
+        if (intent.getStringExtra(Notifier.EXTRA_TOKEN) != AppPrefs.navToken(context)) return
         intent.getStringExtra(Notifier.EXTRA_CHAT)?.let { chat = it }
         intent.getStringExtra(Notifier.EXTRA_TAB)?.let { tab = it }
     }
@@ -432,7 +445,7 @@ private fun JoinScreen(onJoined: (String) -> Unit) {
     var deviceNpub by remember { mutableStateOf<String?>(null) }
 
     val qrScanner = rememberLauncherForActivityResult(ScanContract()) { result ->
-        result.contents?.let { raw -> extractNpub(raw)?.let { raw.trim() to it } }?.let { (raw, np) ->
+        result.contents?.let { raw -> Pairing.parse(raw)?.let { raw.trim() to it } }?.let { (raw, np) ->
             ownerNpub = np
             ownerTarget = raw
             failed = false
@@ -447,7 +460,7 @@ private fun JoinScreen(onJoined: (String) -> Unit) {
         .padding(horizontal = 24.dp, vertical = 32.dp)
 
     if (ownerNpub == null) {
-        val pasted = extractNpub(ownerField)
+        val pasted = Pairing.parse(ownerField)
         Column(column, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Logo(56.dp)
             Text("Join a mesh", style = MaterialTheme.typography.headlineMedium)
@@ -513,6 +526,10 @@ private fun JoinScreen(onJoined: (String) -> Unit) {
         // else are refused.
         val owner = ownerNpub ?: return@LaunchedEffect
         failed = false
+        // A cancelled attempt still runs until its meshJoin returns (it
+        // cannot be interrupted, and it holds the device directory): wait
+        // for it rather than fail with "busy".
+        snapshotFlow { ClientHolder.joinInFlight }.first { !it }
         val republish = launch {
             while (isActive) {
                 runCatching {
@@ -523,21 +540,33 @@ private fun JoinScreen(onJoined: (String) -> Unit) {
                 if (isActive) delay(30_000)
             }
         }
-        val res = withContext(Dispatchers.IO) {
-            runCatching { meshJoin(dir.absolutePath, 180uL, ownerTarget ?: owner, null) }
+        // Not cancellable: Cancel or "Use another code" leaves the screen,
+        // but a join the member approves meanwhile still joined the phone,
+        // and must be kept (otherwise the device is in the mesh and the app
+        // does not know it).
+        val res = withContext(NonCancellable + Dispatchers.IO) {
+            ClientHolder.joinInFlight = true
+            try {
+                runCatching { meshJoin(dir.absolutePath, 180uL, ownerTarget ?: owner, null) }
+            } finally {
+                ClientHolder.joinInFlight = false
+            }
         }
         republish.cancel()
         res.fold(
             { members ->
-                AppPrefs.setMeshDir(context, dir.absolutePath)
-                // No secret: the client reads the device directory's own
-                // identity (the file is sealed under the storage key, so
-                // the app must never read it as text).
-                withContext(Dispatchers.IO) {
-                    ClientHolder.restart(null, dir.absolutePath)
+                withContext(NonCancellable) {
+                    AppPrefs.setMeshDir(context, dir.absolutePath)
+                    // No secret: the client reads the device directory's
+                    // own identity (the file is sealed under the storage
+                    // key, so the app must never read it as text).
+                    withContext(Dispatchers.IO) {
+                        ClientHolder.restart(null, dir.absolutePath)
+                    }
+                    NoscatService.startIfWanted(context)
+                    ClientHolder.logLine("joined: ${members.size} device(s)")
+                    onJoined(dir.absolutePath)
                 }
-                ClientHolder.logLine("joined: ${members.size} device(s)")
-                onJoined(dir.absolutePath)
             },
             {
                 ClientHolder.logLine("join failed: $it")
@@ -1684,7 +1713,6 @@ private fun SettingsScreen(
     }
 }
 
-/** A titled card of settings rows. */
 /** Who may send things to this phone (files, chat, clipboard). A phone
  * serves no ports and hosts no terminal, so "send things" is the only
  * group that applies here. Rules stay on this phone. */
@@ -2182,7 +2210,7 @@ private fun formatSize(bytes: Long): String = when {
 /** Files received into the app inbox, newest first. The trash directory
  * is not inbox content. */
 private fun inboxFiles(context: Context): List<File> {
-    val dir = context.getExternalFilesDir(null) ?: context.filesDir
+    val dir = ClientHolder.inboxDir(context)
     // Partials and their resume sidecars are not files yet.
     return dir.listFiles()
         ?.filter {
@@ -2254,30 +2282,24 @@ private fun openInboxFile(context: Context, file: File) {
     }
 }
 
-/**
- * Pulls a bare npub out of scanned or pasted content: accepts a plain npub or
- * a "noscat:npub1..." URI (what the noscat CLI prints), and cuts anything
- * that follows the npub (query params such as relay hints, whitespace).
- */
-private fun extractNpub(raw: String): String? {
-    val fromScheme = raw.trim().removePrefix("noscat:").trim()
-    val start = fromScheme.indexOf("npub1")
-    if (start < 0) return null
-    var s = fromScheme.substring(start)
-    val end = s.indexOfFirst { it == '?' || it == '&' || it.isWhitespace() }
-    if (end >= 0) s = s.substring(0, end)
-    return s.ifEmpty { null }
-}
-
-/** Copies the picked content into the cache dir; sendFile needs a real path. */
+/** Copies the picked content into the cache dir; sendFile needs a real
+ * path. Each copy gets a folder of its own (two picks with one name must
+ * not overwrite a copy a send still reads), and only the last segment of
+ * the name the provider gives counts: a hostile provider's
+ * "../shared_prefs/..." must not land outside the cache. Copies stay a
+ * day (Try again sends the same copy), then go. */
 private fun copyToCache(context: Context, uri: Uri): File? = runCatching {
-    val name = context.contentResolver.query(uri, null, null, null, null)?.use { c ->
-        c.moveToFirst()
-        c.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)
-            .let(c::getString)
-            .takeIf { it.isNotBlank() }
-    } ?: "picked.bin"
-    val out = File(context.cacheDir, name)
+    val shown = context.contentResolver.query(uri, null, null, null, null)?.use { c ->
+        if (!c.moveToFirst()) return@use null
+        val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+        if (i < 0) null else c.getString(i)
+    }
+    val name = File(shown.orEmpty()).name.takeIf { it.isNotBlank() && it != "." && it != ".." } ?: "picked.bin"
+    val picked = File(context.cacheDir, "picked")
+    val dayAgo = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+    picked.listFiles()?.filter { it.lastModified() < dayAgo }?.forEach { it.deleteRecursively() }
+    val dir = File(picked, java.util.UUID.randomUUID().toString()).apply { mkdirs() }
+    val out = File(dir, name)
     context.contentResolver.openInputStream(uri)?.use { input ->
         out.outputStream().use(input::copyTo)
     } ?: return null

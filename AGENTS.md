@@ -104,8 +104,8 @@ layer stays native Kotlin instead of a cross-platform framework.
   `MeshMember.connected` (a direct link or live connection; the client
   re-dials online members every 30 s and emits `Roster` on every
   connection change; never saved), amber when only the advert is fresh
-  (under ten minutes, aged forward from `rosterAgeBase` on a 30 s tick),
-  red otherwise.
+  (under ten minutes, aged forward from `rosterAgeBase` on a 15 s tick),
+  grey otherwise.
   The device lives in `filesDir/device` (pref `device_dir`). Creating a mesh from the phone needs UI that does not
   exist yet; a CLI device creates it. Inviting is approving a join request
   (see Runtime behavior). The join screen's `meshJoin` runs

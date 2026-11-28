@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Paths FileProvider may share: the app's inbox (its external files
-     directory, where received files land). -->
+<!-- Paths FileProvider may share: the app's inbox, its external files
+     directory where received files land, or the internal fallback when
+     there is no external storage (ClientHolder.inboxDir). -->
 <paths>
     <external-files-path name="inbox" path="." />
+    <files-path name="inbox-internal" path="inbox/" />
 </paths>

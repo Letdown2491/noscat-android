@@ -31,6 +31,15 @@ class PairingTest {
         assertNull(Pairing.parse(""))
     }
 
+    // The join screen's paste field and scanner use parse (it replaced a
+    // looser search for "npub1" anywhere in the text).
+    @Test
+    fun pastedCodesWithSpaceAndRelaysParse() {
+        assertEquals(npub, Pairing.parse("  noscat:$npub?relay=wss%3A%2F%2Fr.example\n"))
+        assertEquals(npub, Pairing.parse(npub.uppercase()))
+        assertNull(Pairing.parse("my code is $npub"))
+    }
+
     @Test
     fun uriIsTinyEnoughForAnyQr() {
         assert(Pairing.encode(npub).length < 128)
