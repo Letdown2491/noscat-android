@@ -63,12 +63,18 @@ layer stays native Kotlin instead of a cross-platform framework.
   compare), then four tabs in the desktop sidebar's order: Devices (THIS
   PHONE with rename, OTHER DEVICES; tap a row to chat; on the row Send a
   file, Terminal (devices that offer one) and a More button whose menu,
-  anchored at it, has every action: chat, send a file, forward, share
+  anchored at it, has every action: chat, send a file, share
   clipboard (previewed first), terminal. Long-press opens the same menu),
   Chat (list with last message, time, unread; a conversation hides the tab
   bar and has its own top bar), Files (Received/Sent segmented; Clear sent
   history is in the top bar's overflow menu, Sent side only), Services
-  (port forwards, New forward picks the device). Selected tabs use filled
+  (In the mesh: other members' services grouped by member, Open and Copy
+  address for web ones, Forward for TCP ones, icon actions, a status ring
+  around each round icon; then the running port forwards, shown only
+  while any run; a forward starts from a service's Forward
+  (`ForwardDialog`, the local port starting as the service's, above
+  1024), nowhere else; the phone offers no services itself; device rows
+  list each member's services). Selected tabs use filled
   icons, others outlined, all one size. Settings is not a tab: the logo
   button at the top right opens the mesh sheet (mesh name, "Connected N of
   M" counting other devices, Invite a device, Settings, Disconnect or

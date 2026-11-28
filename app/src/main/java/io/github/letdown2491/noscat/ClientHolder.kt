@@ -26,6 +26,7 @@ import uniffi.noscat.AccessRules
 import uniffi.noscat.Event
 import uniffi.noscat.EventListener
 import uniffi.noscat.ForwardInfo
+import uniffi.noscat.MeshService
 import uniffi.noscat.NoscatClient
 import uniffi.noscat.generateIdentity
 import java.io.File
@@ -155,6 +156,7 @@ object ClientHolder {
                 control = m.optBoolean("control", false),
                 // Live state, never saved: the running client says.
                 connected = false,
+                services = emptyList(),
                 state = runCatching { MemberState.valueOf(m.optString("state")) }
                     .getOrDefault(MemberState.ACTIVE),
             )
@@ -410,6 +412,15 @@ object ClientHolder {
     /** Port forwards this device is running (the Services list): rows
      * created from device dialogs, reconciled by ForwardStopped. */
     val forwards = mutableStateListOf<ForwardInfo>()
+
+    /** The service each forward to a named service reaches, by forward
+     * id, for its row ("reaches ssh on server"). */
+    val forwardServices = mutableStateMapOf<ULong, String>()
+
+    /** Every other member's services (0.8.0), members in roster order,
+     * each with the URL a browser here opens it at. Refreshed when the
+     * node comes up and on ServicesChanged. The phone offers none. */
+    val meshServices = mutableStateListOf<MeshService>()
 
     /** Peers a clipboard share is in flight to; ChatDelivered for one of
      * these completes a share (and toasts) rather than a chat bubble. */
@@ -731,6 +742,7 @@ object ClientHolder {
                         upSince = System.currentTimeMillis()
                         nodeUp = true
                         startRosterSyncLoop()
+                        refreshServices()
                         logLine("node up: files arrive in the inbox automatically")
                     } catch (t: Throwable) {
                         logLine("node failed to start: $t")
@@ -871,6 +883,7 @@ object ClientHolder {
             // source of truth, so a sync reads it straight back.
             is Event.MeshJoined, is Event.Roster, is Event.MemberSeen,
             is Event.MeshLeft -> syncRoster()
+            is Event.ServicesChanged -> refreshServices()
             is Event.MeshChangeUndone -> {}
             // A phone hosts no terminal and asks nobody: the prompts are
             // never enabled, so these do not arrive.
@@ -996,18 +1009,32 @@ object ClientHolder {
         }.start()
     }
 
-    /** Forward a local port to a peer's exposed service. The id-keyed
-     * row appears in [forwards]; ForwardStopped reconciles it. */
-    fun forward(target: String, port: UShort) {
+    /** Forward a local port to one of a member's services (a TCP one:
+     * SSH, a database). Its row appears in [forwards] like any forward. */
+    fun forwardService(target: String, localPort: UShort, service: String, remotePort: UShort) {
         val c = client ?: run { logLine("forward aborted: client is not running"); return }
         Thread {
-            runCatching { c.forward(target, port) }.fold(
+            runCatching { c.forwardPort(target, localPort, remotePort) }.fold(
                 { id ->
-                    logLine("forward $id dialled: localhost:$port -> ${target.take(16)}...")
+                    logLine("forward $id dialled: localhost:$localPort -> $service on ${target.take(16)}...")
+                    main.post { forwardServices[id] = service }
                     refreshForwards()
                 },
                 { logLine("forward failed: ${it.message}") },
             )
+        }.start()
+    }
+
+    /** Read the members' services again: an in-memory read, off the
+     * main thread (rule 6). */
+    fun refreshServices() {
+        val c = client ?: return
+        Thread {
+            val list = runCatching { c.meshServices() }.getOrDefault(emptyList()).filter { !it.thisDevice }
+            main.post {
+                meshServices.clear()
+                meshServices.addAll(list)
+            }
         }.start()
     }
 
@@ -1129,6 +1156,8 @@ object ClientHolder {
         nodeUp = false
         syncing = false
         forwards.clear()
+        forwardServices.clear()
+        meshServices.clear()
         pendingClipboard.clear()
         main.post { liveTunnels.clear() }
     }
@@ -1199,6 +1228,8 @@ object ClientHolder {
         syncing = false
         roster = null
         forwards.clear()
+        forwardServices.clear()
+        meshServices.clear()
         pendingClipboard.clear()
         // A stale persisted roster would show mesh peers while standalone.
         runCatching { rosterFile.delete() }
@@ -1244,6 +1275,7 @@ object ClientHolder {
         is Event.MeshJoined -> "in mesh ${event.name}"
         is Event.Roster -> "mesh now has ${event.members.size} members"
         is Event.MemberSeen -> "seen: ${event.name ?: event.peer}"
+        is Event.ServicesChanged -> "the mesh's services changed"
         is Event.MeshChangeUndone ->
             "another device changed the mesh at the same moment and won; try again"
         is Event.MeshLeft -> "this device is no longer in the mesh"

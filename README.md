@@ -61,13 +61,24 @@ one next comes online.
 Devices are listed this phone first, then by name; being online never moves a
 device. Tap a device to chat with it. Its row shows **Send a file**,
 **Terminal** on devices that offer one, and **More** (also a long press) for
-every action: chat, send a file, forward a port, share the clipboard (shown
+every action: chat, send a file, share the clipboard (shown
 to you before it is sent) and open a terminal. The Chat tab lists
 every member, latest conversation first. A message the other device never
 acknowledged is marked "not delivered": tap it to send the text again as a
 new message, or long-press any message for Copy and Delete (and Try again). Nothing is resent automatically, since the other device may have
 received it. When the phone switches networks (Wi-Fi to cellular and back),
 the app tells Noscat at once, so connections recover in seconds.
+
+The Services tab lists the services the other devices offer (new in 0.8),
+grouped by device and also shown on each device's row; the ring around a
+service's icon is green while its device is online. A web service has Copy
+and **Open**, which opens it in the phone's browser at an address like
+`http://grafana.home-server.localhost:7080` (Noscat serves those addresses on
+the phone while it is connected). A TCP service (SSH, a database) has
+**Forward**: a port on the phone that reaches it, for an SSH or database
+app (it starts as the service's own port, above 1024: 22 becomes 8022);
+running forwards are listed below with Copy and Stop (with Undo). The phone itself
+offers no services.
 
 The logo at the top right shows the connection as a ring (green connected,
 amber connecting, red offline); tap it for the mesh, Invite a device,

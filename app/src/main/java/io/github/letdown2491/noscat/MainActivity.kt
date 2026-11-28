@@ -18,6 +18,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -53,6 +54,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -79,6 +81,8 @@ import kotlinx.coroutines.withContext
 import uniffi.noscat.AccessGroup
 import uniffi.noscat.AccessRule
 import uniffi.noscat.MeshMember
+import uniffi.noscat.MeshService
+import uniffi.noscat.ServiceKind
 import uniffi.noscat.generateIdentity
 import uniffi.noscat.meshJoin
 import uniffi.noscat.meshPrepare
@@ -213,8 +217,6 @@ private fun Root() {
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var sheetOpen by remember { mutableStateOf(false) }
     var inviteOpen by remember { mutableStateOf(false) }
-    // Services' New forward: the device picker dialog.
-    var newForward by remember { mutableStateOf(false) }
     // Files: Received or Sent (the top bar's menu acts on Sent).
     var filesSide by rememberSaveable { mutableStateOf("received") }
     var filesMenu by remember { mutableStateOf(false) }
@@ -347,17 +349,6 @@ private fun Root() {
                 }
             }
         },
-        floatingActionButton = {
-            // New forward: the empty state carries the button until the
-            // first forward exists.
-            if (!settingsOpen && tab == Tab.Services && ClientHolder.forwards.isNotEmpty()) {
-                ExtendedFloatingActionButton(
-                    onClick = { newForward = true },
-                    icon = { Icon(Icons.Outlined.Add, contentDescription = null) },
-                    text = { Text("New forward") },
-                )
-            }
-        },
     ) { padding ->
         Box(
             Modifier
@@ -382,7 +373,7 @@ private fun Root() {
                     }
                 }
                 tab == Tab.Files -> FilesScreen(side = filesSide, onSide = { filesSide = it })
-                tab == Tab.Services -> ServicesScreen(onNewForward = { newForward = true })
+                tab == Tab.Services -> ServicesScreen()
             }
         }
     }
@@ -397,7 +388,6 @@ private fun Root() {
         )
     }
     if (inviteOpen) InviteDialog(onDismiss = { inviteOpen = false })
-    if (newForward) ForwardDialog(target = null, onDismiss = { newForward = false })
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
@@ -631,15 +621,15 @@ private fun JoinScreen(onJoined: (String) -> Unit) {
 // ------------------------------------------------------------- devices
 
 /** The mesh home: this phone, then the other devices and what each can
- * do. Tapping a device opens its chat; its icons send a file, forward a
- * port and share the clipboard; long-press lists them all. */
+ * do. Tapping a device opens its chat; its icons send a file and share
+ * the clipboard; long-press lists them all. (Forwards start from a
+ * service on the Services tab.) */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DevicesScreen(onOpenChat: (String) -> Unit, onInvite: () -> Unit) {
     val context = LocalContext.current
     val now = rememberNow()
     val members = ClientHolder.roster
-    var forwardTarget by remember { mutableStateOf<String?>(null) }
     var clipTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var renaming by remember { mutableStateOf(false) }
     val pickFile = rememberFileSender()
@@ -708,7 +698,6 @@ private fun DevicesScreen(onOpenChat: (String) -> Unit, onInvite: () -> Unit) {
                         now = now,
                         onChat = { onOpenChat(m.npub) },
                         onSend = { pickFile(m.npub) },
-                        onForward = { forwardTarget = m.npub },
                         onClipboard = {
                             val text = clipboardText(context)
                             if (text.isNullOrEmpty()) toast(context, "The clipboard is empty")
@@ -723,7 +712,6 @@ private fun DevicesScreen(onOpenChat: (String) -> Unit, onInvite: () -> Unit) {
         }
     }
 
-    forwardTarget?.let { ForwardDialog(target = it, onDismiss = { forwardTarget = null }) }
     clipTarget?.let { (peer, text) ->
         ClipboardDialog(peer, text, onDismiss = { clipTarget = null })
     }
@@ -771,7 +759,6 @@ private fun DeviceRow(
     now: Long,
     onChat: () -> Unit,
     onSend: () -> Unit,
-    onForward: () -> Unit,
     onClipboard: () -> Unit,
     onTerminal: (() -> Unit)?,
 ) {
@@ -793,6 +780,17 @@ private fun DeviceRow(
                         color = if (presence == Presence.Unreachable) Palette.Amber else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                     )
+                    // Its services (0.8.0), opened from the Services tab.
+                    val names = ClientHolder.meshServices.filter { it.npub == member.npub }.map { it.service.name }
+                    if (names.isNotEmpty()) {
+                        Text(
+                            names.joinToString(", "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     SendStatus(member.npub, Modifier.padding(top = 4.dp))
                 }
             },
@@ -829,11 +827,6 @@ private fun DeviceRow(
                                 text = { Text("Send a file") },
                                 leadingIcon = { Icon(Icons.Outlined.AttachFile, null) },
                                 onClick = { menu = false; onSend() },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Forward a port") },
-                                leadingIcon = { Icon(Icons.Outlined.SwapHoriz, null) },
-                                onClick = { menu = false; onForward() },
                             )
                             DropdownMenuItem(
                                 text = { Text("Share clipboard") },
@@ -1007,46 +1000,29 @@ private fun RenameDialog(onDismiss: () -> Unit) {
     )
 }
 
-/** Start a port forward: a port on this phone reaches the service a
- * device shares. From a device row the device is known; from Services
- * the dialog asks which. */
+/** The port on this phone a forward to [remote] starts with: the same
+ * number, moved above 1024 when it is a privileged one an app cannot
+ * listen on (22 becomes 8022, 80 becomes 8080). */
+private fun localPortFor(remote: UShort): String =
+    (if (remote < 1024u) remote.toInt() + 8000 else remote.toInt()).toString()
+
+/** Forward a port on this phone to a member's service: the port starts
+ * as the service's own ([localPortFor]). */
 @Composable
-private fun ForwardDialog(target: String?, onDismiss: () -> Unit) {
-    val context = LocalContext.current
+private fun ForwardDialog(m: MeshService, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
-    val roster = ClientHolder.roster.orEmpty()
-    var device by remember { mutableStateOf(target ?: roster.singleOrNull()?.npub) }
-    var port by remember { mutableStateOf("8080") }
+    var port by remember { mutableStateOf(localPortFor(m.service.port)) }
     val p = port.toUShortOrNull()?.takeIf { it > 0u }
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Outlined.SwapHoriz, contentDescription = null) },
-        title = { Text(if (target != null) "Forward to ${ClientHolder.nameOf(target)}" else "New forward") },
+        title = { Text("Forward to ${m.service.name}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    "A port on this phone reaches the service the device shares.",
+                    "A port on this phone reaches ${m.service.name} on ${ClientHolder.nameOf(m.npub)}.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                if (target == null) {
-                    Column {
-                        roster.forEach { m ->
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .selectable(selected = device == m.npub, onClick = { device = m.npub })
-                                    .padding(vertical = 4.dp),
-                            ) {
-                                RadioButton(selected = device == m.npub, onClick = null)
-                                Spacer(Modifier.width(12.dp))
-                                Avatar(m.npub, memberLabel(m), size = 28.dp)
-                                Spacer(Modifier.width(12.dp))
-                                Text(memberLabel(m))
-                            }
-                        }
-                    }
-                }
                 OutlinedTextField(
                     value = port,
                     onValueChange = { port = it.filter(Char::isDigit).take(5) },
@@ -1058,12 +1034,13 @@ private fun ForwardDialog(target: String?, onDismiss: () -> Unit) {
         },
         confirmButton = {
             Button(
-                enabled = p != null && device != null,
+                enabled = p != null,
                 onClick = {
-                    val d = device ?: return@Button
                     val pp = p ?: return@Button
                     scope.launch {
-                        withContext(Dispatchers.IO) { ClientHolder.forward(d, pp) }
+                        withContext(Dispatchers.IO) {
+                            ClientHolder.forwardService(m.npub, pp, m.service.name, m.service.port)
+                        }
                         onDismiss()
                     }
                 },
@@ -1075,64 +1052,198 @@ private fun ForwardDialog(target: String?, onDismiss: () -> Unit) {
 
 // ------------------------------------------------------------ services
 
-/** Services: the port forwards this phone runs; each makes a port here
- * reach a device's shared service. Expose (serving from the phone) is
- * phase 2. */
+/** Services (0.8.0): "In the mesh", every other member's services
+ * grouped by member (Open and Copy address for web ones, Forward for TCP
+ * ones), then the port forwards this phone runs; each makes a port here
+ * reach a member's service. The phone offers no services itself. */
 @Composable
-private fun ServicesScreen(onNewForward: () -> Unit) {
+private fun ServicesScreen() {
     val context = LocalContext.current
-    // The holder's registry reconciles itself via ForwardStopped; this
-    // picks up anything that changed since the tab was last open.
-    LaunchedEffect(Unit) { ClientHolder.refreshForwards() }
+    // The holder's registries reconcile themselves via ForwardStopped and
+    // ServicesChanged; this picks up anything since the tab was last open.
+    LaunchedEffect(Unit) {
+        ClientHolder.refreshForwards()
+        ClientHolder.refreshServices()
+    }
     val forwards = ClientHolder.forwards
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
-        if (forwards.isEmpty()) {
+    val services = ClientHolder.meshServices
+    var forwardTo by remember { mutableStateOf<MeshService?>(null) }
+    // Stop offers Undo: the same forward again (open connections through
+    // it are gone either way), as on the desktop.
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    Box(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item { SectionLabel("In the mesh") }
+        if (services.isEmpty()) {
             item {
-                EmptyState(
-                    Icons.Outlined.SwapHoriz,
-                    "No port forwards",
-                    "A forward makes a port on this phone reach a service another device shares.",
+                Text(
+                    "Services other devices offer show here, ready to open or forward.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+        }
+        services.toList().groupBy { it.npub }.forEach { (npub, list) ->
+            val online = list.first().online
+            item(key = "member-$npub") {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
                 ) {
-                    Button(onClick = onNewForward, enabled = !ClientHolder.roster.isNullOrEmpty()) {
-                        Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Avatar(npub, ClientHolder.nameOf(npub), size = 24.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text(ClientHolder.nameOf(npub), fontWeight = FontWeight.Medium)
+                    if (!online) {
                         Spacer(Modifier.width(8.dp))
-                        Text("New forward")
+                        Text("offline", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
                     }
                 }
             }
-        } else {
+            items(list, key = { "svc-$npub-${it.service.name}" }) { m ->
+                ServiceRow(m, onForward = { forwardTo = m })
+            }
+        }
+
+        // Forwards start from a service's Forward; the section lists what
+        // runs, and only while something does.
+        if (forwards.isNotEmpty()) {
             item { SectionLabel("Port forwards") }
             items(forwards.toList(), key = { it.id.toString() }) { f ->
                 val localPort = f.local.substringAfterLast(':')
                 val address = "localhost:$localPort"
+                val peer = ClientHolder.nameOf(f.target)
+                val reaches = ClientHolder.forwardServices[f.id]?.let { "reaches $it on $peer" }
+                    ?: "reaches $peer"
                 ListItem(
-                    leadingContent = { IconTile(Icons.Outlined.SwapHoriz) },
+                    leadingContent = { IconTile(Icons.Outlined.SwapHoriz, Palette.Success, "Forwarding") },
                     headlineContent = { Text(address, fontWeight = FontWeight.Medium) },
-                    supportingContent = { Text("reaches ${ClientHolder.nameOf(f.target)}'s shared service") },
+                    supportingContent = { Text(reaches) },
                     trailingContent = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = { copy(context, address, "Address copied") }) {
                                 Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy $address")
                             }
-                            TextButton(onClick = { ClientHolder.cancelForward(f.id) }) { Text("Stop") }
+                            IconButton(onClick = {
+                                val name = ClientHolder.forwardServices[f.id]
+                                val service = services.firstOrNull { it.npub == f.target && it.service.name == name }
+                                ClientHolder.cancelForward(f.id)
+                                if (service != null) {
+                                    scope.launch {
+                                        val r = snackbar.showSnackbar(
+                                            message = "Stopped forwarding $address",
+                                            actionLabel = "Undo",
+                                            duration = SnackbarDuration.Short,
+                                        )
+                                        if (r == SnackbarResult.ActionPerformed) {
+                                            localPort.toUShortOrNull()?.let {
+                                                ClientHolder.forwardService(f.target, it, service.service.name, service.service.port)
+                                            }
+                                        }
+                                    }
+                                }
+                            }) {
+                                Icon(Icons.Outlined.Stop, contentDescription = "Stop the forward to $address")
+                            }
                         }
                     },
                 )
             }
         }
     }
+    SnackbarHost(hostState = snackbar, modifier = Modifier.align(Alignment.BottomCenter))
+    }
+    forwardTo?.let { ForwardDialog(it, onDismiss = { forwardTo = null }) }
 }
 
-/** A list row's leading icon on a tonal tile. */
+/** A URL fit to show: never one naming a device by its key, only by its
+ * name (an unnamed member's URL still opens; it just is not shown). */
+private fun shownUrl(url: String): String? =
+    url.removePrefix("http://").takeIf { !it.contains("npub1") }
+
+/** One member's service: Open and Copy address for a web one (the
+ * client's proxy serves it at a `*.localhost` address the browser sends
+ * to this phone), Forward for a TCP one. */
 @Composable
-private fun IconTile(icon: ImageVector) {
-    Box(
-        Modifier
-            .size(40.dp)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(12.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun ServiceRow(m: MeshService, onForward: () -> Unit) {
+    val context = LocalContext.current
+    val web = m.service.kind == ServiceKind.WEB
+    val url = m.url
+    val who = ClientHolder.nameOf(m.npub)
+    ListItem(
+        // An offline member's services stay listed, dimmed.
+        modifier = if (m.online) Modifier else Modifier.alpha(0.55f),
+        leadingContent = {
+            IconTile(
+                if (web) Icons.Outlined.Language else Icons.Outlined.Cable,
+                if (m.online) Palette.Success else Palette.Offline,
+                if (m.online) "$who is online" else "$who is offline",
+            )
+        },
+        headlineContent = { Text(m.service.name, fontWeight = FontWeight.Medium) },
+        supportingContent = {
+            Text(
+                when {
+                    !web -> "TCP, port ${m.service.port}"
+                    url == null -> "opens in the browser while Noscat is connected"
+                    else -> shownUrl(url) ?: "web"
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (web && url != null) {
+                    IconButton(onClick = { copy(context, url, "Address copied") }) {
+                        Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy the address of ${m.service.name}")
+                    }
+                    IconButton(
+                        enabled = m.online,
+                        onClick = {
+                            try {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            } catch (_: ActivityNotFoundException) {
+                                toast(context, "No browser to open it in")
+                            }
+                        },
+                    ) { Icon(Icons.Outlined.OpenInNew, contentDescription = "Open ${m.service.name} in the browser") }
+                } else if (!web) {
+                    IconButton(enabled = ClientHolder.nodeUp, onClick = onForward) {
+                        Icon(Icons.Outlined.SwapHoriz, contentDescription = "Forward a port here to ${m.service.name}")
+                    }
+                }
+            }
+        },
+    )
+}
+
+/** A list row's leading icon on a tonal tile. With [ring], the tile is
+ * round with a status halo around it (green online or running, grey
+ * offline), like the desktop's Services rows and the logo's ring;
+ * [ringLabel] says the same in words for TalkBack. */
+@Composable
+private fun IconTile(icon: ImageVector, ring: Color? = null, ringLabel: String? = null) {
+    val shape = if (ring == null) RoundedCornerShape(12.dp) else CircleShape
+    val tile = @Composable {
+        Box(
+            Modifier
+                .size(40.dp)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh, shape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = ringLabel, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    if (ring == null) {
+        tile()
+    } else {
+        Box(
+            Modifier
+                .border(2.dp, ring, CircleShape)
+                .padding(3.dp),
+        ) { tile() }
     }
 }
 
