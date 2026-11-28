@@ -165,11 +165,12 @@ object ClientHolder {
         }
     }
 
-    private fun loadRoster(): List<MeshMember>? = runCatching {
+    /** The cached roster and when it was fetched (any thread). */
+    private fun readRoster(): Pair<List<MeshMember>, Long>? = runCatching {
         val o = JSONObject(readFile(rosterFile))
-        rosterAgeBase = o.optLong("fetchedAt", 0L)
+        val fetchedAt = o.optLong("fetchedAt", 0L)
         val arr = o.getJSONArray("members")
-        List(arr.length()) { i ->
+        val list = List(arr.length()) { i ->
             val m = arr.getJSONObject(i)
             MeshMember(
                 npub = m.getString("npub"),
@@ -189,6 +190,7 @@ object ClientHolder {
                     .getOrDefault(MemberState.ACTIVE),
             )
         }
+        list to fetchedAt
     }.getOrNull()
 
     /** True while a roster sync runs, for the pull-to-refresh spinner. */
@@ -302,26 +304,25 @@ object ClientHolder {
     private fun chatsFile(): File? =
         appContext?.let { File(it.noBackupFilesDir, "chats.json") }
 
-    private fun loadChats() {
-        val f = chatsFile() ?: return
-        runCatching {
+    /** The saved conversations (any thread; [init] applies them on main). */
+    private fun readChats(): Map<String, List<ChatMsg>> {
+        val f = chatsFile() ?: return emptyMap()
+        return runCatching {
             val o = JSONObject(readFile(f))
-            for (peer in o.keys()) {
+            o.keys().asSequence().associateWith { peer ->
                 val a = o.getJSONArray(peer)
-                chatWith(peer).addAll(
-                    (0 until a.length()).map {
-                        val m = a.getJSONObject(it)
-                        ChatMsg(
-                            text = m.getString("text"),
-                            outgoing = m.getBoolean("out"),
-                            failed = m.optBoolean("failed"),
-                            delivered = m.optBoolean("delivered"),
-                            at = m.getLong("at"),
-                        )
-                    },
-                )
+                (0 until a.length()).map {
+                    val m = a.getJSONObject(it)
+                    ChatMsg(
+                        text = m.getString("text"),
+                        outgoing = m.getBoolean("out"),
+                        failed = m.optBoolean("failed"),
+                        delivered = m.optBoolean("delivered"),
+                        at = m.getLong("at"),
+                    )
+                }
             }
-        }
+        }.getOrDefault(emptyMap())
     }
 
     private val saveChats = Runnable {
@@ -540,14 +541,13 @@ object ClientHolder {
     private fun transfersFile(): File? =
         appContext?.let { File(it.noBackupFilesDir, "transfers.json") }
 
-    private fun loadTransfers() {
-        val f = transfersFile() ?: return
-        val list = runCatching {
+    /** The saved transfer history (any thread; [init] applies it on main). */
+    private fun readTransfers(): List<TransferEntry> {
+        val f = transfersFile() ?: return emptyList()
+        return runCatching {
             val a = JSONArray(readFile(f))
             (0 until a.length()).map { TransferEntry.fromJson(a.getJSONObject(it)) }
         }.getOrDefault(emptyList())
-        transfers.clear()
-        transfers.addAll(list)
     }
 
     /** Trim to the caps and save. Main thread. */
@@ -612,9 +612,30 @@ object ClientHolder {
     /** Call before anything else, from the activity and the service (a
      * sticky restart brings the service up without the activity). Only
      * the first call loads state: a second must not drop live transfers. */
+    /** Opened once [init]'s background work (storage key, saved state)
+     * is done: nothing may start a client before the storage key is set,
+     * or the sealed device files would not open. */
+    private val ready = java.util.concurrent.CountDownLatch(1)
+
+    /** Main thread, from the activity or the service. The slow part (the
+     * Keystore, reading the saved state) runs on a thread of its own:
+     * the first frame does not wait for it, and client starts do. */
     fun init(context: Context) {
         if (appContext != null) return
         appContext = context.applicationContext
+        meshName = AppPrefs.meshName(context)
+        watchNetwork(context.applicationContext)
+        val app = context.applicationContext
+        kotlin.concurrent.thread(name = "noscat-init") {
+            try {
+                loadInBackground(app)
+            } finally {
+                ready.countDown()
+            }
+        }
+    }
+
+    private fun loadInBackground(context: Context) {
         // Debug builds log noscat's start and connections to a file
         // (adb pull from the app's files dir): phones have no stderr.
         if (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
@@ -635,11 +656,19 @@ object ClientHolder {
                 logLine("storage key unreadable, the device files stay sealed: ${k.error}")
         }
         logLine("storage key read in ${android.os.SystemClock.elapsedRealtime() - keyBegan} ms")
-        roster = loadRoster()?.displayOrder()
-        meshName = AppPrefs.meshName(context)
-        loadTransfers()
-        loadChats()
-        watchNetwork(context.applicationContext)
+        val cached = readRoster()
+        val saved = readChats()
+        val history = readTransfers()
+        // Applied on main before the client can start (it waits for
+        // `ready` below), so no event lands ahead of the saved state.
+        main.post {
+            cached?.let { (list, fetchedAt) ->
+                rosterAgeBase = fetchedAt
+                if (roster == null) roster = list.displayOrder()
+            }
+            for ((peer, msgs) in saved) chatWith(peer).addAll(0, msgs)
+            transfers.addAll(0, history)
+        }
     }
 
     /** The default network the client last saw, to tell a real switch
@@ -741,6 +770,8 @@ object ClientHolder {
     @Synchronized
     fun getOrStart(secretHex: String?, meshDir: String? = null): NoscatClient? {
         client?.let { return it }
+        // Never on the main thread (it blocks): the storage key first.
+        ready.await()
         val began = android.os.SystemClock.elapsedRealtime()
         return try {
             val c = NoscatClient(

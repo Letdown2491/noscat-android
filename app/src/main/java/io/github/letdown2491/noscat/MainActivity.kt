@@ -1288,8 +1288,9 @@ private fun FilesScreen(side: String, onSide: (String) -> Unit) {
 
     // The inbox re-lists whenever a transfer lands (or a file is deleted).
     val inboxVersion = ClientHolder.inboxVersion
-    val inbox = remember { mutableStateOf(inboxFiles(context)) }
-    LaunchedEffect(inboxVersion) { inbox.value = inboxFiles(context) }
+    // Listed off the main thread (a directory read and a stat per file).
+    val inbox = remember { mutableStateOf(emptyList<InboxFile>()) }
+    LaunchedEffect(inboxVersion) { inbox.value = withContext(Dispatchers.IO) { inboxFiles(context) } }
 
     // Delete: confirm first, then trash with an undo snackbar. The file
     // hides in .trash until the next app start, so Undo works even after
@@ -1341,11 +1342,12 @@ private fun FilesScreen(side: String, onSide: (String) -> Unit) {
                 } else if (files.isNotEmpty()) {
                     item {
                         SectionLabel(
-                            "${files.size} file${if (files.size == 1) "" else "s"} · ${formatSize(files.sumOf { it.length() })}",
+                            "${files.size} file${if (files.size == 1) "" else "s"} · ${formatSize(files.sumOf { it.size })}",
                         )
                     }
                 }
-                items(files, key = { "f-${it.name}" }) { f ->
+                items(files, key = { "f-${it.file.name}" }) { entry ->
+                    val f = entry.file
                     val from = ClientHolder.senderOf(f)?.let(ClientHolder::nameOf)
                     ListItem(
                         modifier = Modifier.clickable { openInboxFile(context, f) },
@@ -1355,7 +1357,7 @@ private fun FilesScreen(side: String, onSide: (String) -> Unit) {
                         },
                         supportingContent = {
                             Text(
-                                listOfNotNull(from?.let { "from $it" }, formatSize(f.length()), whenText(f.lastModified()))
+                                listOfNotNull(from?.let { "from $it" }, formatSize(entry.size), whenText(entry.modified))
                                     .joinToString(" · "),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -1437,8 +1439,10 @@ private fun TransferRow(
     }
     val size = if (active && t.total > 0) "${formatSize(t.sent)} of ${formatSize(t.total)}" else formatSize(t.total)
     val path = t.path
-    val resendable = !t.incoming && !active && t.status != ClientHolder.TransferStatus.DONE &&
-        path != null && File(path).exists()
+    // Whether the sent file is still there: checked off the main thread.
+    var present by remember(path) { mutableStateOf(false) }
+    LaunchedEffect(path) { present = path != null && withContext(Dispatchers.IO) { File(path).exists() } }
+    val resendable = !t.incoming && !active && t.status != ClientHolder.TransferStatus.DONE && present
     Column {
         ListItem(
             leadingContent = { IconTile(fileIcon(t.name)) },
@@ -2207,9 +2211,12 @@ private fun formatSize(bytes: Long): String = when {
     else -> "$bytes B"
 }
 
+/** A received file with what the list shows, read once off the main thread. */
+private data class InboxFile(val file: File, val size: Long, val modified: Long)
+
 /** Files received into the app inbox, newest first. The trash directory
- * is not inbox content. */
-private fun inboxFiles(context: Context): List<File> {
+ * is not inbox content. Blocking: call off the main thread. */
+private fun inboxFiles(context: Context): List<InboxFile> {
     val dir = ClientHolder.inboxDir(context)
     // Partials and their resume sidecars are not files yet.
     return dir.listFiles()
@@ -2217,7 +2224,8 @@ private fun inboxFiles(context: Context): List<File> {
             it.isFile && !it.name.startsWith(".") &&
                 !it.name.endsWith(".noscat-part") && !it.name.endsWith(".noscat-sha")
         }
-        ?.sortedByDescending { it.lastModified() }
+        ?.map { InboxFile(it, it.length(), it.lastModified()) }
+        ?.sortedByDescending { it.modified }
         ?: emptyList()
 }
 
