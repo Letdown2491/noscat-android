@@ -124,10 +124,14 @@ class MainActivity : ComponentActivity() {
         // Back after the system stopped the service (Android 15's daily
         // limit for its type): run it again now that the app is visible.
         NoscatService.startIfWanted(this)
+        val app = applicationContext
+        kotlin.concurrent.thread(name = "noscat-resume") { ClientHolder.resumeStandalone(app) }
     }
 
     override fun onStop() {
         ClientHolder.inForeground = false
+        // Not in a mesh: nothing for a client to do off screen.
+        kotlin.concurrent.thread(name = "noscat-pause") { ClientHolder.pauseStandalone() }
         super.onStop()
     }
 }
@@ -530,6 +534,10 @@ private fun JoinScreen(onJoined: (String) -> Unit) {
         // cannot be interrupted, and it holds the device directory): wait
         // for it rather than fail with "busy".
         snapshotFlow { ClientHolder.joinInFlight }.first { !it }
+        // Held (set and cleared here, on the main thread) until a join
+        // that succeeded is applied too: another attempt must not touch
+        // the device directory while the client restarts on it.
+        ClientHolder.joinInFlight = true
         val republish = launch {
             while (isActive) {
                 runCatching {
@@ -544,36 +552,36 @@ private fun JoinScreen(onJoined: (String) -> Unit) {
         // but a join the member approves meanwhile still joined the phone,
         // and must be kept (otherwise the device is in the mesh and the app
         // does not know it).
-        val res = withContext(NonCancellable + Dispatchers.IO) {
-            ClientHolder.joinInFlight = true
-            try {
+        try {
+            val res = withContext(NonCancellable + Dispatchers.IO) {
                 runCatching { meshJoin(dir.absolutePath, 180uL, ownerTarget ?: owner, null) }
-            } finally {
-                ClientHolder.joinInFlight = false
             }
-        }
-        republish.cancel()
-        res.fold(
-            { members ->
-                withContext(NonCancellable) {
-                    AppPrefs.setMeshDir(context, dir.absolutePath)
-                    // No secret: the client reads the device directory's
-                    // own identity (the file is sealed under the storage
-                    // key, so the app must never read it as text).
-                    withContext(Dispatchers.IO) {
-                        ClientHolder.restart(null, dir.absolutePath)
+            republish.cancel()
+            res.fold(
+                { members ->
+                    withContext(NonCancellable) {
+                        AppPrefs.setMeshDir(context, dir.absolutePath)
+                        // No secret: the client reads the device directory's
+                        // own identity (the file is sealed under the storage
+                        // key, so the app must never read it as text).
+                        withContext(Dispatchers.IO) {
+                            ClientHolder.restart(null, dir.absolutePath)
+                        }
+                        NoscatService.startIfWanted(context)
+                        ClientHolder.logLine("joined: ${members.size} device(s)")
+                        onJoined(dir.absolutePath)
                     }
-                    NoscatService.startIfWanted(context)
-                    ClientHolder.logLine("joined: ${members.size} device(s)")
-                    onJoined(dir.absolutePath)
-                }
-            },
-            {
-                ClientHolder.logLine("join failed: $it")
-                failure = it.message
-                failed = true
-            },
-        )
+                },
+                {
+                    ClientHolder.logLine("join failed: $it")
+                    failure = it.message
+                    failed = true
+                },
+            )
+        } finally {
+            republish.cancel()
+            ClientHolder.joinInFlight = false
+        }
     }
 
     val restart = {

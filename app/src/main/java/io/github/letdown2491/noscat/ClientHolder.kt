@@ -71,12 +71,22 @@ object ClientHolder {
     /** One full dial round: the client re-dials online members every 30 s. */
     const val CONNECT_GRACE_MS = 45_000L
 
+    /** Blocking (an FFI call): off the main thread; the name is applied
+     * on it. */
     private fun readMeshName(c: NoscatClient) {
         val name = runCatching { c.meshName() }.getOrNull()?.takeIf { it.isNotBlank() } ?: return
-        if (name != meshName) {
-            meshName = name
-            appContext?.let { AppPrefs.setMeshName(it, name) }
+        onMain {
+            if (name != meshName) {
+                meshName = name
+                appContext?.let { AppPrefs.setMeshName(it, name) }
+            }
         }
+    }
+
+    /** Run [f] on the main thread: now when already there, else posted
+     * (in order). Compose state is written there only (AGENTS.md). */
+    private fun onMain(f: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) f() else main.post(f)
     }
 
     /** Transfers, oldest first: this run's live ones plus the saved
@@ -109,7 +119,6 @@ object ClientHolder {
     var rosterAgeBase = 0L
         private set
 
-    /** Refresh the cached roster (called after a successful member fetch). */
     /** One thread writes the app's files, in order (a burst of saves
      * cannot land out of order), each atomically: AtomicFile keeps the
      * previous file until the new one is whole, so a kill mid-write loses
@@ -137,6 +146,8 @@ object ClientHolder {
      * was cut short). */
     private fun readFile(f: File): String = String(android.util.AtomicFile(f).readFully())
 
+    /** Refresh the cached roster (after a successful member fetch). Main
+     * thread. */
     fun cacheRoster(list: List<MeshMember>) {
         roster = list
         rosterAgeBase = System.currentTimeMillis()
@@ -215,7 +226,7 @@ object ClientHolder {
         if (client == null) return
         if (!syncBusy.compareAndSet(false, true)) return
         val gen = syncGen.get()
-        syncing = true
+        onMain { syncing = true }
         Thread {
           try {
             val res = runCatching { meshSync(dir, waitSecs, null) }
@@ -262,7 +273,8 @@ object ClientHolder {
                             m
                         }
                     }
-                    cacheRoster(merged.filter { it.npub != myNpub }.displayOrder())
+                    val list = merged.filter { it.npub != myNpub }.displayOrder()
+                    onMain { if (gen == syncGen.get()) cacheRoster(list) }
                     client?.let(::readMeshName)
                 },
                 { logLine("sync failed: ${it.message}") },
@@ -270,7 +282,7 @@ object ClientHolder {
           } finally {
             // Last: forget waits on this before deleting the directory,
             // and must not race the results being applied.
-            syncing = false
+            onMain { syncing = false }
             syncBusy.set(false)
           }
         }.start()
@@ -609,17 +621,17 @@ object ClientHolder {
         val at: Long = System.currentTimeMillis(),
     )
 
-    /** Call before anything else, from the activity and the service (a
-     * sticky restart brings the service up without the activity). Only
-     * the first call loads state: a second must not drop live transfers. */
     /** Opened once [init]'s background work (storage key, saved state)
      * is done: nothing may start a client before the storage key is set,
      * or the sealed device files would not open. */
     private val ready = java.util.concurrent.CountDownLatch(1)
 
-    /** Main thread, from the activity or the service. The slow part (the
-     * Keystore, reading the saved state) runs on a thread of its own:
-     * the first frame does not wait for it, and client starts do. */
+    /** Call before anything else, on the main thread, from the activity
+     * and the service (a sticky restart brings the service up without the
+     * activity). Only the first call loads state: a second must not drop
+     * live transfers. The slow part (the Keystore, reading the saved
+     * state) runs on a thread of its own: the first frame does not wait
+     * for it, and client starts do. */
     fun init(context: Context) {
         if (appContext != null) return
         appContext = context.applicationContext
@@ -802,7 +814,8 @@ object ClientHolder {
                 },
             )
             client = c
-            myNpub = runCatching { c.npub() }.getOrNull()
+            val npub = runCatching { c.npub() }.getOrNull()
+            onMain { myNpub = npub }
             if (meshDir != null) readMeshName(c)
             this.meshDir = meshDir
             val took = android.os.SystemClock.elapsedRealtime() - began
@@ -819,9 +832,13 @@ object ClientHolder {
                         // Restarted or disconnected meanwhile: this client
                         // is not the one running.
                         if (client !== c) return@Thread
-                        upSince = System.currentTimeMillis()
-                        nodeUp = true
-                        startRosterSyncLoop()
+                        onMain {
+                            if (client !== c) return@onMain
+                            upSince = System.currentTimeMillis()
+                            nodeUp = true
+                            // After nodeUp: the loop's first round syncs.
+                            startRosterSyncLoop()
+                        }
                         refreshServices()
                         logLine("node up: files arrive in the inbox automatically")
                     } catch (t: Throwable) {
@@ -992,13 +1009,15 @@ object ClientHolder {
         unread.remove(peer)
     }
 
-    /** The received-files inbox (external storage when available). */
     /** Where received files land: the app's external files dir, or (no
      * external storage) a folder of its own in internal storage, never the
      * files dir itself (the app's own files would show as received, and
-     * FileProvider shares only these two). */
+     * FileProvider shares only these two). Before Android 10 the external
+     * files dir is readable by any app holding the storage permission, so
+     * received files stay internal there. */
     fun inboxDir(context: Context): File =
-        context.getExternalFilesDir(null) ?: File(context.filesDir, "inbox").apply { mkdirs() }
+        (if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) context.getExternalFilesDir(null) else null)
+            ?: File(context.filesDir, "inbox").apply { mkdirs() }
 
     /** Deleted files wait here: restorable while the app lives, purged at
      * the next start. */
@@ -1196,6 +1215,27 @@ object ClientHolder {
         runCatching { c.close() }
     }
 
+    /** Not in a mesh, the client can do nothing in the background (no
+     * members to reach) yet holds relay connections: the activity closes
+     * it when it leaves the screen and starts it again on return. A join
+     * under way runs its own device and is left alone. Blocking. */
+    @Synchronized
+    fun pauseStandalone() {
+        if (meshDir != null || joinInFlight || client == null) return
+        syncGen.incrementAndGet()
+        closeClient()
+        onMain { nodeUp = false }
+    }
+
+    /** Undo [pauseStandalone] (a no-op when a client runs). Blocking;
+     * synchronized with [restart], so a join's restart and this never
+     * both start a client. */
+    @Synchronized
+    fun resumeStandalone(context: Context) {
+        if (client != null || AppPrefs.meshDir(context) != null) return
+        startFromPrefs(context)
+    }
+
     /**
      * Disconnect: stop the client but stay a member. The device dir and
      * the cached roster stay, so [reconnect] resumes as the same device.
@@ -1210,12 +1250,14 @@ object ClientHolder {
         syncGen.incrementAndGet() // stop the roster sync loop
         closeClient()
         meshDir = null
-        nodeUp = false
-        syncing = false
-        forwards.clear()
-        forwardServices.clear()
-        meshServices.clear()
-        main.post { pendingClipboard.clear() }
+        onMain {
+            nodeUp = false
+            syncing = false
+            forwards.clear()
+            forwardServices.clear()
+            meshServices.clear()
+            pendingClipboard.clear()
+        }
     }
 
     /** Undo [disconnect]: run the device again. Blocking. */
@@ -1255,7 +1297,7 @@ object ClientHolder {
         // A roster sync still in flight holds the device; let it finish
         // before deleting the directory under it.
         repeat(100) { if (syncBusy.get()) Thread.sleep(100) }
-        roster = null
+        onMain { roster = null }
         deleteLater(rosterFile)
         dir?.let { File(it).deleteRecursively() }
         AppPrefs.setMeshDir(context, null)
@@ -1264,13 +1306,16 @@ object ClientHolder {
         main.post {
             chats.clear()
             unread.clear()
-            chatsChanged()
             joinRequests.clear()
             // The history names devices of the mesh just left.
             transfers.clear()
-            persistTransfers()
+            // Gone, not saved empty: deleted after any write already
+            // queued, and a save still pending is dropped.
+            main.removeCallbacks(saveChats)
+            chatsFile()?.let(::deleteLater)
+            transfersFile()?.let(::deleteLater)
         }
-        meshName = null
+        onMain { meshName = null }
         appContext?.let { AppPrefs.setMeshName(it, null) }
         logLine("left the mesh; device data deleted")
         return null
@@ -1283,14 +1328,16 @@ object ClientHolder {
     fun restart(secretHex: String?, meshDir: String?): NoscatClient? {
         syncGen.incrementAndGet() // stop any roster sync loop
         closeClient()
-        myNpub = null
-        nodeUp = false
-        syncing = false
-        roster = null
-        forwards.clear()
-        forwardServices.clear()
-        meshServices.clear()
-        main.post { pendingClipboard.clear() }
+        onMain {
+            myNpub = null
+            nodeUp = false
+            syncing = false
+            roster = null
+            forwards.clear()
+            forwardServices.clear()
+            meshServices.clear()
+            pendingClipboard.clear()
+        }
         // A stale persisted roster would show mesh peers while standalone.
         deleteLater(rosterFile)
         return getOrStart(secretHex, meshDir)
@@ -1361,12 +1408,14 @@ object ClientHolder {
         var exit: String? = null
     }
 
-    private val earlyTerminals = HashMap<ULong, EarlyTerminal>()
+    private val earlyTerminals = LinkedHashMap<ULong, EarlyTerminal>()
 
     private fun earlyTerminal(session: ULong): EarlyTerminal {
         // A few sessions at most: one opening, and late ones of closed
-        // terminals.
-        if (earlyTerminals.size >= 4 && session !in earlyTerminals) earlyTerminals.clear()
+        // terminals. The oldest goes first (the one opening is the newest).
+        if (earlyTerminals.size >= 4 && session !in earlyTerminals) {
+            earlyTerminals.keys.firstOrNull()?.let { earlyTerminals.remove(it) }
+        }
         return earlyTerminals.getOrPut(session) { EarlyTerminal() }
     }
 
@@ -1385,13 +1434,17 @@ object ClientHolder {
                 val id = h.id()
                 main.post {
                     terminalRefused.remove(t.peer)
+                    // Closed meanwhile: started() ends the session; what
+                    // waits for other sessions (perhaps the terminal
+                    // opened since) stays theirs.
                     t.started(h, id)
                     // What arrived for this session before its handle.
                     earlyTerminals.remove(id)?.let { early ->
-                        early.output.forEach { t.onOutput(it) }
-                        early.exit?.let { t.ended(it) }
+                        if (terminal === t) {
+                            early.output.forEach { t.onOutput(it) }
+                            early.exit?.let { t.ended(it) }
+                        }
                     }
-                    earlyTerminals.clear()
                 }
             } catch (e: Throwable) {
                 val msg = e.message.orEmpty()

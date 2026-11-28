@@ -43,6 +43,8 @@ layer stays native Kotlin instead of a cross-platform framework.
    with no Rust toolchain. Do not try `cargo` on the host.
 5. **Events arrive on a background thread.** `EventListener.on_event` is called from a
    Rust-spawned thread. Kotlin must hop to the main thread before touching UI state.
+   Compose state is written on the main thread only: from a worker, through
+   `ClientHolder.onMain` (runs now on main, else posted in order).
 6. **No FFI call on the main thread.** Even a trivial getter (`npub()`) can stall
    behind the node's relay work inside the Rust locks and ANR the app. Cache values
    at client start (`ClientHolder.myNpub`) and run sends on `Dispatchers.IO`.
@@ -133,7 +135,22 @@ layer stays native Kotlin instead of a cross-platform framework.
   Reset back to the default. The only access group that applies to a
   phone: it serves no ports and hosts no terminal. Kept on the phone.
 - `app/.../NoscatService.kt`: the foreground service that keeps the client
-  alive while the app is in the background.
+  alive while the app is in the background. `startIfWanted` runs it only
+  in a mesh and not disconnected, while the app is visible. Its type is
+  dataSync: Android 15 allows six hours a day and then calls `onTimeout`,
+  which stops it (opening the app starts it again). A start the system
+  refuses (`startForeground` from the background) stops it instead of
+  crashing. Not in a mesh, the activity closes the standalone client in
+  `onStop` and starts it in `onStart` (`pauseStandalone`).
+- Startup: `ClientHolder.init` (main thread) reads the Keystore and the
+  saved roster, chats and transfers on the `noscat-init` thread; the
+  `ready` latch opens when that is done, and `getOrStart` waits on it, so
+  no client starts before the storage key is set. One writer thread saves
+  the app's files in order, each with `AtomicFile` (`writeLater`,
+  `deleteLater`: Forget deletes through it, after queued writes).
+- The inbox is the external files dir from Android 10, and
+  `filesDir/inbox` before (where the external dir is readable by apps
+  with the storage permission) or without external storage.
 - `scripts/build-native.sh`: cross-compiles the `noscat-ffi` crate
   for arm64, strips the .so into `app/src/main/jniLibs/`, and regenerates the
   Kotlin bindings. `local` builds the `~/Documents/noscat` checkout.

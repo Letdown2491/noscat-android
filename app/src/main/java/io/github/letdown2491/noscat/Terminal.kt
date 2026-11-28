@@ -107,16 +107,23 @@ class RemoteTerminal(val peer: String, val name: String) {
         io.execute { runCatching { h.write(bytes) } }
     }
 
-    /** Main thread: the view knows its size. The first call starts the
-     * session; later ones resize it. */
-    fun onSize(cols: Int, rows: Int) {
+    /** The view's cell size in pixels, for programs that ask (CSI t). */
+    private var cellWidth = 0
+    private var cellHeight = 0
+
+    /** Main thread: the view knows its size (cells, and a cell's pixels
+     * when it says). The first call starts the session; later ones
+     * resize it. */
+    fun onSize(cols: Int, rows: Int, cellW: Int = cellWidth, cellH: Int = cellHeight) {
+        cellWidth = cellW
+        cellHeight = cellH
         val e = emulator
         if (e == null) {
-            emulator = TerminalEmulator(output, cols, rows, 2000, NoClient)
+            emulator = TerminalEmulator(output, cols, rows, cellW, cellH, 2000, NoClient)
             while (pending.isNotEmpty()) pending.removeFirst().let { emulator!!.append(it, it.size) }
             ClientHolder.startTerminal(this, cols, rows)
         } else if (e.mColumns != cols || e.mRows != rows) {
-            e.resize(cols, rows)
+            e.resize(cols, rows, cellW, cellH)
             val h = handle ?: return
             io.execute { runCatching { h.resize(cols.toUShort(), rows.toUShort()) } }
         }
@@ -238,7 +245,7 @@ class RemoteTerminalView(context: Context, private val t: RemoteTerminal) : View
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         val cols = (w / renderer.fontWidth).toInt().coerceAtLeast(4)
         val rows = (h / renderer.fontLineSpacing).coerceAtLeast(2)
-        t.onSize(cols, rows)
+        t.onSize(cols, rows, renderer.fontWidth.toInt(), renderer.fontLineSpacing)
     }
 
     override fun onDraw(canvas: Canvas) {

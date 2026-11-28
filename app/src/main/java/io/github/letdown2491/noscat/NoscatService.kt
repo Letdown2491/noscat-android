@@ -22,7 +22,17 @@ import kotlin.concurrent.thread
 class NoscatService : Service() {
     override fun onCreate() {
         super.onCreate()
-        startForeground(NOTIFICATION_ID, buildNotification())
+        // A sticky restart while the app is in the background, or after
+        // Android 15's daily time for this type ran out, may not go to the
+        // foreground (ForegroundServiceStartNotAllowedException, or a
+        // SecurityException): stop instead of crashing the app. Opening
+        // the app starts the service again.
+        val foreground = runCatching { startForeground(NOTIFICATION_ID, buildNotification()) }
+        if (foreground.isFailure) {
+            ClientHolder.logLine("background service not allowed now: ${foreground.exceptionOrNull()}")
+            stopSelf()
+            return
+        }
         ClientHolder.init(this)
         thread(name = "noscat-service-start") {
             ClientHolder.startFromPrefs(this)

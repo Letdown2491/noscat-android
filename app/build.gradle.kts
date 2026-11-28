@@ -81,9 +81,9 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     // The terminal: Termux's emulator and renderer (Apache 2.0, see
     // NOTICE), driven by remote bytes; no local process.
-    implementation("com.github.termux.termux-app:terminal-view:v0.118.0")
+    implementation("com.github.termux.termux-app:terminal-view:v0.118.3")
     // QR: core encodes the npub to a bitmap; embedded provides the scan activity.
-    implementation("com.google.zxing:core:3.5.3")
+    implementation("com.google.zxing:core:3.5.4")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0@aar")
 
     val composeBom = platform("androidx.compose:compose-bom:2025.06.00")
@@ -97,4 +97,6 @@ dependencies {
 
     testImplementation(kotlin("test"))
     testImplementation("junit:junit:4.13.2")
+    // The real org.json for unit tests (android.jar's is a stub).
+    testImplementation("org.json:json:20250517")
 }
