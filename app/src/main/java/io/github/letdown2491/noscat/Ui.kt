@@ -208,7 +208,7 @@ fun MeshMember.presence(nowMs: Long): Presence {
 
 /** The line under a device's name. */
 fun MeshMember.presenceText(nowMs: Long): String = when {
-    state == MemberState.NEVER_JOINED -> "never joined: remove it and invite it again"
+    state == MemberState.NEVER_JOINED -> "never joined: join again from that device"
     state == MemberState.PENDING && !connected -> "joining (invitation sent)"
     else -> presenceLine(nowMs)
 }
