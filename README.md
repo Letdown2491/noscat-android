@@ -1,25 +1,34 @@
 # Noscat for Android
 
-Android client for [Noscat](https://github.com/Letdown2491/noscat), a private
-device mesh on Nostr: membership is a Marmot (MLS) group on Nostr relays, and data
-goes device to device over FIPS. Native Kotlin (Compose) over a Rust UniFFI bridge;
-the protocol lives in the Noscat workspace (`noscat-core`/`noscat-client`/
-`noscat-ffi`), so this repo contains no protocol code.
+The Android app for [Noscat](https://github.com/Letdown2491/noscat), which
+joins your devices into one private, end-to-end encrypted mesh with no
+account. From your phone you can:
 
-Status: chat, file send/receive, port forwards to a member's services,
-clipboard sharing, joining a mesh by scanning a member's QR, and (new in
-0.6) terminals on the mesh's computers and a choice of who may send things
-to the phone. Version 0.7.1 runs Noscat 0.7.1 (the `noscat-ffi` crate from
-crates.io). The main branch uses 0.8.0's surface (named services), so
-until 0.8.0 is released it builds only against a local Noscat checkout:
-`./scripts/build-native.sh local`. Roadmap and agent guidance in
-[AGENTS.md](AGENTS.md).
+- join a mesh by scanning a code, and approve new devices,
+- chat, send and receive files, and share your clipboard,
+- open other devices' web services in the phone's browser, and forward
+  their other ports (new in 0.8),
+- open a terminal on your computers,
+- choose who may send things to the phone.
 
 <p align="center">
-  <img src="docs/devices.png" width="260" alt="Devices: this phone and the other devices, each with send a file and share clipboard">
-  <img src="docs/chat.png" width="260" alt="A conversation with another device">
-  <img src="docs/files.png" width="260" alt="Files: a sent file marked delivered">
+  <img src="docs/devices.png" width="200" alt="Devices: this phone, then the other devices, each with Send a file, Terminal and More">
+  <img src="docs/chat.png" width="200" alt="A conversation with another device">
+  <img src="docs/files.png" width="200" alt="Files: a file received from another device">
+  <img src="docs/services.png" width="200" alt="Services before any device offers one: the other devices' services show here, ready to open or forward">
 </p>
+
+Version 0.8.0 runs Noscat 0.8.0.
+
+## Install
+
+On a 64-bit ARM phone with Android 8.0 or later, download
+`app-release.apk` from the
+[latest release](https://github.com/Letdown2491/noscat-android/releases/latest)
+and open it. Android asks you to allow installs from your browser or
+file manager the first time. To update, install the new APK over the old
+one: the phone stays in its mesh. Uninstalling the app deletes the
+phone's device identity, so it would have to join again as a new device.
 
 ## Joining a mesh
 
@@ -45,7 +54,7 @@ noscat-relay) the member's QR also names the mesh's relay, and the phone
 joins through it alone: nothing of it, not even its key package, reaches the
 public relays. Pasting works too with the whole code from
 `noscat mesh qr`. The phone's own Invite code names the relays too, so a
-phone can invite into a private mesh as well (0.6).
+phone can invite into a private mesh as well.
 
 Every mesh needs one member reachable from the internet; on one Wi-Fi network,
 devices find each other directly.
@@ -66,8 +75,8 @@ every action: chat, send a file, share the clipboard (shown
 to you before it is sent) and open a terminal. The Chat tab lists
 every member, latest conversation first. A message the other device never
 acknowledged is marked "not delivered": tap it to send the text again as a
-new message, or long-press any message for Copy and Delete (and Try again). Nothing is resent automatically, since the other device may have
-received it. When the phone switches networks (Wi-Fi to cellular and back),
+new message, or long-press any message for Copy and Delete (and Try again). Nothing is resent
+automatically, since the other device may have received it. When the phone switches networks (Wi-Fi to cellular and back),
 the app tells Noscat at once, so connections recover in seconds.
 
 The Services tab lists the services the other devices offer (new in 0.8),
@@ -115,6 +124,11 @@ because it is on another network and no member is reachable from the
 internet; **grey**, offline.
 
 ## Building
+
+Native Kotlin (Compose) over a Rust UniFFI bridge: the `noscat-ffi` crate
+from crates.io, with Noscat's patched `nvpn-fips-core` from its `v0.8.0`
+tag. The protocol lives in the Noscat workspace, so there is no protocol
+code here. Roadmap and agent guidance are in [AGENTS.md](AGENTS.md).
 
 Two steps: the native bridge, then the app.
 

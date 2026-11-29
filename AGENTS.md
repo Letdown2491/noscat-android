@@ -11,7 +11,8 @@ native Kotlin (Compose) on top of the upstream `noscat-ffi` UniFFI bridge crate;
 protocol and the FFI layer live in the noscat workspace, never in this repo.
 
 **Phase 1 (current scope): remote-reach client only.** The phone dials out: chat
-with peers, send/receive files, forward a peer's services to local ports, and join
+with members, send/receive files, open members' web services in the browser,
+forward their TCP services to local ports, open terminals on computers, and join
 a mesh by scanning a member's QR (send it a join request, get invited, join).
 
 Phase 2: expose/serve (phone publishes services peers can dial). The FFI already
@@ -104,7 +105,8 @@ layer stays native Kotlin instead of a cross-platform framework.
   minute timer, when listening starts, and on the `MeshJoined`,
   `Roster`, `MemberSeen` and `MeshLeft` events. The dot is green when
   `MeshMember.connected` (a direct link or live connection; the client
-  re-dials online members every 30 s and emits `Roster` on every
+  re-dials online members every 30 s, backing off to 10 minutes for one
+  it cannot reach, and emits `Roster` on every
   connection change; never saved), amber when only the advert is fresh
   (under ten minutes, aged forward from `rosterAgeBase` on a 15 s tick),
   grey otherwise.
@@ -166,7 +168,7 @@ on a warm cache). The Rust build is the debug profile unless `PROFILE=release`
 afterwards). `scripts/build-release.sh` does that plus a signed `assembleRelease`
 (signing from the git-ignored `keystore.properties`; the keystore lives outside the
 repo, never commit either). Version: `versionName` shares noscat's major.minor
-(0.7.x runs noscat 0.7) and its patch counts app-only releases (0.5.1 was the
+(0.8.x runs noscat 0.8) and its patch counts app-only releases (0.5.1 was the
 UX pass, matching noscat-desktop 0.5.1); `versionCode` goes up every release.
 
 ```
@@ -248,7 +250,8 @@ Kotlin bindings regenerate with it.
   join requests. Tapping one opens the chat or tab (`NavRequest`; the
   activity is singleTop). POST_NOTIFICATIONS is asked at first start.
   Foreground pop-ups name devices, never npubs (`nameOf`, `scrub`).
-- The device files (`identity.nsec`, `mesh-state.json`) are sealed at rest:
+- The device files (`identity.nsec`, `mesh-state.json`, `mesh-history.json`,
+  `access.json`, `services.json`, `url-names.json`) are sealed at rest:
   `ClientHolder.init` gets a 32-byte storage key from
   `IdentityStore.storageKey` (random, wrapped by the Keystore AES key, kept
   in prefs) and calls `setStorageKey` before anything touches the device
@@ -295,4 +298,4 @@ Kotlin bindings regenerate with it.
 - When Gradle work happens, prefer lockfiles and pinned versions so builds are
   reproducible from a clean checkout.
 - Work on `master`; commit and push there. Releases are tagged `vX.Y.Z`
-  (latest: v0.7.1) with the signed APK attached.
+  (latest: v0.8.0) with the signed APK attached.
