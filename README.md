@@ -123,7 +123,7 @@ Two steps: the native bridge, then the app.
    `app/src/main/jniLibs/`, and regenerates the Kotlin bindings):
 
    ```
-   ./scripts/build-native.sh            # the published noscat-ffi (default 0.7.1)
+   ./scripts/build-native.sh            # the published noscat-ffi (default 0.8.0)
    ./scripts/build-native.sh local      # or unreleased changes in ~/Documents/noscat
    ```
 
