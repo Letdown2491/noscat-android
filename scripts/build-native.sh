@@ -62,6 +62,15 @@ fi
 
 NFFI_VERSION="${1:-0.7.1}"
 
+# From 0.8.0, noscat ships a patched nvpn-fips-core (third_party/ in noscat,
+# until FIPS releases the fixes); the published noscat-ffi names the
+# crates.io one, so patch it to noscat's copy at the same tag.
+FIPS_PATCH=""
+case "$NFFI_VERSION" in
+  0.[0-7].*) ;;
+  *) FIPS_PATCH="\\n[patch.crates-io]\\nnvpn-fips-core = { git = \\\"https://github.com/Letdown2491/noscat\\\", tag = \\\"v${NFFI_VERSION}\\\" }\\n" ;;
+esac
+
 podman run --rm \
   $(eval echo $COMMON_ENV) \
   -v "$PWD/app/src/main:/out:Z" \
@@ -73,6 +82,7 @@ podman run --rm \
     cargo fetch
     cp -r \$(ls -d /usr/local/cargo/registry/src/*/noscat-ffi-${NFFI_VERSION}) /tmp/ffi
     cd /tmp/ffi
+    printf \"${FIPS_PATCH}\" >> Cargo.toml
     rustup target add aarch64-linux-android
     cargo build --target aarch64-linux-android $CARGO_PROFILE
     cargo run -q --bin uniffi-bindgen -- generate \
