@@ -18,7 +18,7 @@ account. From your phone you can:
   <img src="docs/services.png" width="200" alt="Services before any device offers one: the other devices' services show here, ready to open or forward">
 </p>
 
-Version 0.9.0 runs Noscat 0.9.0.
+Version 0.9.1 runs Noscat 0.9.0.
 
 ## Install
 

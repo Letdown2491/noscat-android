@@ -298,4 +298,5 @@ Kotlin bindings regenerate with it.
 - When Gradle work happens, prefer lockfiles and pinned versions so builds are
   reproducible from a clean checkout.
 - Work on `master`; commit and push there. Releases are tagged `vX.Y.Z`
-  (latest: v0.9.0) with the signed APK attached.
+  (latest: v0.9.1) with the signed APK attached.
+- Zapstore: `zapstore.yaml` is the listing. After the GitHub release is up, `zsp publish` in the repo root sends that release's APK to Zapstore; it signs with `SIGN_WITH` from `.env` (gitignored, never committed). The APK must stay arm64 only (`abiFilters` in `app/build.gradle.kts`) and signed with the same keystore, and `versionCode` must go up, or Zapstore refuses it.
