@@ -1,0 +1,35 @@
+# Zapstore listing, read by zsp (https://github.com/zapstore/zsp).
+# `zsp publish` takes the signed APK from the newest GitHub release; the
+# signing key comes from SIGN_WITH in .env, which is never committed.
+
+repository: https://github.com/Letdown2491/noscat-android
+release_source: https://github.com/Letdown2491/noscat-android
+release_filter: '^v[0-9]+\.[0-9]+\.[0-9]+$'
+match: '^app-release\.apk$'
+
+name: Noscat
+summary: Your devices in one private, end-to-end encrypted mesh, with no account.
+description: |
+  Noscat joins your phone, computers and servers into one private mesh. Membership travels over Nostr relays as an encrypted MLS group (Marmot), and data goes straight from device to device, end-to-end encrypted. There is no account, no company server and no central coordinator.
+
+  From your phone you can:
+
+  - join a mesh by scanning a pairing code, and approve new devices
+  - chat with your other devices, send and receive files, and share your clipboard
+  - open your devices' web services in the phone's browser, and forward their other ports
+  - open a terminal on your computers
+  - choose which devices may send things to the phone
+
+  A mesh is created from a computer with the Noscat command line tool (`noscat mesh create`). The desktop app and the command line tool are at https://nos.cat.
+
+  Needs a 64-bit ARM phone with Android 8.0 or later.
+license: MIT
+website: https://nos.cat
+tags: [nostr, mesh, networking, privacy, p2p]
+images:
+  - ./docs/devices.png
+  - ./docs/chat.png
+  - ./docs/files.png
+  - ./docs/services.png
+supported_nips: ["01", "09", "17", "19", "42", "44", "59", "65", "77"]
+metadata_sources: [github]

@@ -17,3 +17,6 @@ app/src/main/jniLibs/
 .idea/
 *.iml
 .DS_Store
+
+# Secrets (zsp signing key)
+.env
