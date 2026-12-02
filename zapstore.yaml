@@ -8,28 +8,36 @@ release_filter: '^v[0-9]+\.[0-9]+\.[0-9]+$'
 match: '^app-release\.apk$'
 
 name: Noscat
-summary: Your devices in one private, end-to-end encrypted mesh, with no account.
+summary: Your phone, computers and servers in one private, encrypted mesh. No account needed.
 description: |
-  Noscat joins your phone, computers and servers into one private mesh. Membership travels over Nostr relays as an encrypted MLS group (Marmot), and data goes straight from device to device, end-to-end encrypted. There is no account, no company server and no central coordinator.
+  Noscat joins your devices into one private mesh. Your phone can reach your computers and servers wherever they are, at home, at work or in the cloud, without an account, a company server or a VPN provider.
 
-  From your phone you can:
+  **What you can do from your phone**
 
-  - join a mesh by scanning a pairing code, and approve new devices
-  - chat with your other devices, send and receive files, and share your clipboard
-  - open your devices' web services in the phone's browser, and forward their other ports
-  - open a terminal on your computers
-  - choose which devices may send things to the phone
+  - Chat with your other devices, send and receive files, and share your clipboard.
+  - Open the web services running on your devices in the phone's browser, and forward their other ports.
+  - Open a terminal on your computers.
+  - Choose which devices may send things to the phone.
 
-  A mesh is created from a computer with the Noscat command line tool (`noscat mesh create`). The desktop app and the command line tool are at https://nos.cat.
+  **How it works**
 
-  Needs a 64-bit ARM phone with Android 8.0 or later.
+  The mesh's membership is an end-to-end encrypted group (Marmot, built on MLS) carried by Nostr relays. Your data doesn't go through the relays: it goes straight from device to device over an encrypted connection, or through another of your own devices when there's no direct path. Each device has its own Nostr key, and nothing is shared with anyone outside your mesh.
+
+  **Getting started**
+
+  A mesh is created on a computer with the Noscat command line tool (`noscat mesh create`). Then scan its pairing code in the app to join. The command line tool and the desktop app for Linux are at https://nos.cat.
+
+  Needs a 64-bit ARM phone with Android 8.0 or later. Free and open source under the MIT license.
 license: MIT
 website: https://nos.cat
-tags: [nostr, mesh, networking, privacy, p2p]
+tags: [nostr, mesh, networking, privacy, p2p, remote-access]
+
+icon: ./docs/icon.png
 images:
   - ./docs/devices.png
   - ./docs/chat.png
   - ./docs/files.png
   - ./docs/services.png
+
 supported_nips: ["01", "09", "17", "19", "42", "44", "59", "65", "77"]
 metadata_sources: [github]
