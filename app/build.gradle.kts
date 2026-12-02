@@ -17,8 +17,8 @@ android {
         // versionName shares noscat's major.minor (0.7 runs noscat 0.7);
         // the patch counts app-only releases. versionCode goes up with
         // every release.
-        versionCode = 11
-        versionName = "0.8.1"
+        versionCode = 12
+        versionName = "0.9.0"
     }
 
     // Release signing: keystore.properties at the repo root (never

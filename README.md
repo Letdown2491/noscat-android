@@ -18,7 +18,7 @@ account. From your phone you can:
   <img src="docs/services.png" width="200" alt="Services before any device offers one: the other devices' services show here, ready to open or forward">
 </p>
 
-Version 0.8.1 runs Noscat 0.8.1.
+Version 0.9.0 runs Noscat 0.9.0.
 
 ## Install
 
@@ -126,7 +126,7 @@ internet; **grey**, offline.
 ## Building
 
 Native Kotlin (Compose) over a Rust UniFFI bridge: the `noscat-ffi` crate
-from crates.io, with Noscat's patched `nvpn-fips-core` from its `v0.8.1`
+from crates.io, with Noscat's patched `nvpn-fips-core` from its `v0.9.0`
 tag. The protocol lives in the Noscat workspace, so there is no protocol
 code here. Roadmap and agent guidance are in [AGENTS.md](AGENTS.md).
 
@@ -137,7 +137,7 @@ Two steps: the native bridge, then the app.
    `app/src/main/jniLibs/`, and regenerates the Kotlin bindings):
 
    ```
-   ./scripts/build-native.sh            # the published noscat-ffi (default 0.8.1)
+   ./scripts/build-native.sh            # the published noscat-ffi (default 0.9.0)
    ./scripts/build-native.sh local      # or unreleased changes in ~/Documents/noscat
    ```
 
