@@ -1,7 +1,6 @@
 package io.github.letdown2491.noscat
 
 import android.annotation.SuppressLint
-import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Canvas
@@ -94,8 +93,7 @@ class RemoteTerminal(val peer: String, val name: String) {
             send(data.copyOfRange(offset, offset + count))
         override fun titleChanged(oldTitle: String?, newTitle: String?) { title = newTitle }
         override fun onCopyTextToClipboard(text: String) {
-            view?.context?.getSystemService(ClipboardManager::class.java)
-                ?.setPrimaryClip(ClipData.newPlainText("terminal", text))
+            view?.context?.let { copyToClipboard(it, text, "terminal") }
         }
         override fun onPasteTextFromClipboard() { view?.paste() }
         override fun onBell() {}

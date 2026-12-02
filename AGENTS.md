@@ -97,7 +97,7 @@ layer stays native Kotlin instead of a cross-platform framework.
   garbage collector: a collected-later client still holds the directory.
   `ClientHolder.kt` owns the running client and exposes client lifetime,
   roster cache, chat history, unread counts, forwards, and transfer state
-  as Compose snapshot state.
+  as Compose snapshot state. A roster fetch merges with the one shown in `mergeRoster` (pure, tested in `RosterTest`); terminal output and exits reach their session's terminal through `toTerminal`. `Feedback.kt` has `toast` and `copyToClipboard`, safe from any thread; nothing else calls `Toast` or the clipboard manager directly.
   The roster persists to `filesDir/members.json` so startup renders the
   device list instantly. The running client follows the mesh live, so
   `meshSync`/`meshMembers` read its members (names and `lastSeenSecs`
@@ -138,7 +138,7 @@ layer stays native Kotlin instead of a cross-platform framework.
   phone: it serves no ports and hosts no terminal. Kept on the phone.
 - `app/.../NoscatService.kt`: the foreground service that keeps the client
   alive while the app is in the background. `startIfWanted` runs it only
-  in a mesh and not disconnected, while the app is visible. Its type is
+  in a mesh and not disconnected, while the app is visible. The app starts the device one way, `ClientHolder.ensureRunning` (from `onStart`, after a join and on reconnect): the service when it is wanted, else a client for the app alone. Its type is
   dataSync: Android 15 allows six hours a day and then calls `onTimeout`,
   which stops it (opening the app starts it again). A start the system
   refuses (`startForeground` from the background) stops it instead of

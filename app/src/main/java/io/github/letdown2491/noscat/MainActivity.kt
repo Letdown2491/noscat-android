@@ -1,7 +1,6 @@
 package io.github.letdown2491.noscat
 
 import android.content.ActivityNotFoundException
-import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -9,7 +8,6 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -94,13 +92,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         ClientHolder.init(this)
         ThemeState.load(this)
-        // A device in a mesh runs in the foreground service, which starts
-        // the client; otherwise (not joined, or disconnected) nothing
-        // needs to keep running once the app is gone, so the client runs
-        // for the activity only.
-        if (!NoscatService.startIfWanted(this)) {
-            kotlin.concurrent.thread(name = "noscat-start") { ClientHolder.startFromPrefs(this) }
-        }
         NavRequest.from(this, intent)
         // Android 13+: notifications (messages, files, join requests) need
         // the user's yes; asked once, the app works either way.
@@ -121,11 +112,9 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         ClientHolder.inForeground = true
-        // Back after the system stopped the service (Android 15's daily
-        // limit for its type): run it again now that the app is visible.
-        NoscatService.startIfWanted(this)
-        val app = applicationContext
-        kotlin.concurrent.thread(name = "noscat-resume") { ClientHolder.resumeStandalone(app) }
+        // Every start of the app (onCreate comes first) and every return
+        // to it: the device runs as it should (ensureRunning).
+        ClientHolder.ensureRunning(this)
     }
 
     override fun onStop() {
@@ -567,7 +556,7 @@ private fun JoinScreen(onJoined: (String) -> Unit) {
                         withContext(Dispatchers.IO) {
                             ClientHolder.restart(null, dir.absolutePath)
                         }
-                        NoscatService.startIfWanted(context)
+                        ClientHolder.ensureRunning(context)
                         ClientHolder.logLine("joined: ${members.size} device(s)")
                         onJoined(dir.absolutePath)
                     }
@@ -1823,7 +1812,7 @@ private fun NetworkCard() {
                         scope.launch {
                             val failed = withContext(Dispatchers.IO) { ClientHolder.setMeshStun(typed) }
                             if (failed == null) {
-                                Toast.makeText(context, "STUN servers saved. Devices use them from their next start.", Toast.LENGTH_SHORT).show()
+                                toast(context, "STUN servers saved. Devices use them from their next start.")
                                 version++
                             } else {
                                 error = failed
@@ -2323,11 +2312,6 @@ private fun copyToCache(context: Context, uri: Uri): File? = runCatching {
 }.getOrNull()
 
 private fun copy(context: Context, text: String, confirmation: String) {
-    context.getSystemService(ClipboardManager::class.java)
-        ?.setPrimaryClip(ClipData.newPlainText("Noscat", text))
+    copyToClipboard(context, text)
     toast(context, confirmation)
-}
-
-private fun toast(context: Context, msg: String) {
-    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
 }

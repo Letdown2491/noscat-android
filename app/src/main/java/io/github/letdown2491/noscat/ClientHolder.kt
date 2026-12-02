@@ -4,7 +4,6 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import android.widget.Toast
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONArray
@@ -248,32 +247,10 @@ object ClientHolder {
             if (gen != syncGen.get()) return@Thread
             res.fold(
                 { fetched ->
-                    // A relay fetch can come back empty for a peer (no
-                    // name, no presence). Keep the previous values for
-                    // that peer, aging the presence forward, so one
-                    // missed lookup does not flash a live peer red under
-                    // a generic label. A dead peer still goes red on its
-                    // own: the aged lastSeenSecs crosses the advert TTL.
-                    val prev = roster
                     val elapsedSecs =
                         ((System.currentTimeMillis() - rosterAgeBase)
                             .coerceAtLeast(0) / 1000).toULong()
-                    val merged = fetched.map { m ->
-                        val p = prev?.firstOrNull { it.npub == m.npub }
-                        if (p != null && m.name == null && m.lastSeenSecs == null) {
-                            p.copy(
-                                npub = m.npub,
-                                admin = m.admin,
-                                reachable = p.reachable || m.reachable,
-                                control = p.control || m.control,
-                                connected = m.connected,
-                                lastSeenSecs = p.lastSeenSecs?.let { it + elapsedSecs },
-                            )
-                        } else {
-                            m
-                        }
-                    }
-                    val list = merged.filter { it.npub != myNpub }.displayOrder()
+                    val list = mergeRoster(fetched, roster, elapsedSecs, myNpub)
                     onMain { if (gen == syncGen.get()) cacheRoster(list) }
                     client?.let(::readMeshName)
                 },
@@ -417,9 +394,6 @@ object ClientHolder {
     fun scrub(text: String): String =
         Regex("npub1[0-9a-z]{20,}").replace(text) { nameOf(it.value) }
 
-    private fun toast(context: Context, text: String) {
-        main.post { Toast.makeText(context, text, Toast.LENGTH_LONG).show() }
-    }
 
     /** What the user hears about an event: a pop-up in the foreground, a
      * notification otherwise (and always for chat and join requests). */
@@ -435,7 +409,7 @@ object ClientHolder {
                 val t = transfers.lastOrNull { it.live && it.id == event.id.toLong() }
                 val name = File(event.path).name
                 if (t?.incoming == true) {
-                    if (inForeground) toast(ctx, "Received $name from ${nameOf(event.peer)}")
+                    if (inForeground) toast(ctx, "Received $name from ${nameOf(event.peer)}", long = true)
                     else Notifier.file(ctx, "Received $name", "from ${nameOf(event.peer)}")
                 }
                 // A finished send shows on the device's row and in its
@@ -443,10 +417,10 @@ object ClientHolder {
             }
             is Event.TransferFailed -> {
                 val text = "File transfer failed: ${scrub(event.error)}"
-                if (inForeground) toast(ctx, text) else Notifier.file(ctx, "File transfer failed", scrub(event.error))
+                if (inForeground) toast(ctx, text, long = true) else Notifier.file(ctx, "File transfer failed", scrub(event.error))
             }
             is Event.TransferPartial ->
-                if (inForeground) toast(ctx, "${partialShownName(event.path)} is incomplete; sending it again resumes it")
+                if (inForeground) toast(ctx, "${partialShownName(event.path)} is incomplete; sending it again resumes it", long = true)
             is Event.JoinRequest ->
                 if (joinRequests.any { it.npub == event.peer }) Notifier.join(ctx, event.peer, event.name)
             else -> {}
@@ -920,7 +894,7 @@ object ClientHolder {
                 // and must not mark a chat bubble the member may never
                 // have got.
                 if (pendingClipboard.remove(event.peer)) {
-                    Toast.makeText(appContext, "Clipboard delivered", Toast.LENGTH_SHORT).show()
+                    appContext?.let { toast(it, "Clipboard delivered") }
                 } else {
                     settleNewestPending(event.peer) { it.copy(delivered = true) }
                 }
@@ -956,30 +930,18 @@ object ClientHolder {
                 terminal?.takeIf { it.peer == event.peer && it.state == RemoteTerminal.State.Opening }
                     ?.state = RemoteTerminal.State.Waiting
             }
-            // Output and exits for the terminal's session go to it. Ones
-            // that beat its handle to the main thread (the reader starts
-            // first) wait by session id until the handle says which is
-            // its own: a late event of a closed terminal must not be
-            // taken by the next one.
+            // Output and exits go to their session's terminal (toTerminal).
             is Event.TerminalOutput -> main.post {
-                val t = terminal
-                when {
-                    t != null && t.session == event.session -> t.onOutput(event.data)
-                    t != null && t.session == null -> earlyTerminal(event.session).output.add(event.data)
-                }
+                toTerminal(event.session, { it.onOutput(event.data) }, { it.output.add(event.data) })
             }
             is Event.TerminalExited -> main.post {
-                val t = terminal
                 val text = when {
                     event.code == null -> "Connection lost: ${event.error ?: "unknown error"}"
                     event.code == 0 -> "The session ended"
-                    event.code == -1 -> "${t?.name ?: "The device"} ended the session"
+                    event.code == -1 -> "${terminal?.name ?: "The device"} ended the session"
                     else -> "The session ended (exit ${event.code})"
                 }
-                when {
-                    t != null && t.session == event.session -> t.ended(text)
-                    t != null && t.session == null -> earlyTerminal(event.session).exit = text
-                }
+                toTerminal(event.session, { it.ended(text) }, { it.exit = text })
             }
             // A device that scanned this phone's QR asks to join: the app
             // shows Approve / Decline, and a notification (announce).
@@ -1156,11 +1118,7 @@ object ClientHolder {
 
     /** Put text on the Android system clipboard (main-thread API). */
     private fun setClipboardText(text: String) {
-        val ctx = appContext ?: return
-        main.post {
-            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-            cm.setPrimaryClip(android.content.ClipData.newPlainText("Noscat", text))
-        }
+        appContext?.let { copyToClipboard(it, text) }
     }
 
     /** Sends a chat message; the optimistic bubble is marked delivered by
@@ -1200,7 +1158,7 @@ object ClientHolder {
     }
 
     private fun toastShort(text: String) {
-        appContext?.let { Toast.makeText(it, text, Toast.LENGTH_SHORT).show() }
+        appContext?.let { toast(it, text) }
     }
 
     /**
@@ -1227,13 +1185,29 @@ object ClientHolder {
         onMain { nodeUp = false }
     }
 
-    /** Undo [pauseStandalone] (a no-op when a client runs). Blocking;
+    /** Start the device from the saved settings unless a client runs
+     * (disconnected, it only notes that: see [startFromPrefs]). Blocking;
      * synchronized with [restart], so a join's restart and this never
      * both start a client. */
     @Synchronized
-    fun resumeStandalone(context: Context) {
-        if (client != null || AppPrefs.meshDir(context) != null) return
+    private fun startIfStopped(context: Context) {
+        if (client != null) return
         startFromPrefs(context)
+    }
+
+    /**
+     * The one way the app runs the device, whenever it is visible (it
+     * starts, or comes back): a device in a mesh, not disconnected, runs
+     * in the foreground service, which starts the client and keeps it
+     * running once the app is gone. Otherwise (not joined, or
+     * disconnected) nothing needs to outlive the app: the client runs for
+     * it alone, closed by [pauseStandalone] when it leaves the screen.
+     * Returns at once; a start runs on its own thread.
+     */
+    fun ensureRunning(context: Context) {
+        val app = context.applicationContext
+        if (NoscatService.startIfWanted(app)) return
+        kotlin.concurrent.thread(name = "noscat-start") { startIfStopped(app) }
     }
 
     /**
@@ -1264,7 +1238,7 @@ object ClientHolder {
     fun reconnect(context: Context): NoscatClient? {
         AppPrefs.setDisconnected(context, false)
         offline = false
-        return startFromPrefs(context).also { NoscatService.startIfWanted(context) }
+        return startFromPrefs(context).also { ensureRunning(context) }
     }
 
     /** A join is waiting for its invitation (meshJoin holds the device
@@ -1419,6 +1393,20 @@ object ClientHolder {
         return earlyTerminals.getOrPut(session) { EarlyTerminal() }
     }
 
+    /** Where output or an exit for [session] goes (main thread): to the
+     * open terminal if the session is its own; held by session id while
+     * the terminal does not know its session yet (the reader starts
+     * before the handle comes back), so a late event of a closed terminal
+     * is never taken by the next one; dropped otherwise. */
+    private fun toTerminal(session: ULong, own: (RemoteTerminal) -> Unit, early: (EarlyTerminal) -> Unit) {
+        val t = terminal ?: return
+        when (t.session) {
+            session -> own(t)
+            null -> early(earlyTerminal(session))
+            else -> {}
+        }
+    }
+
     fun closeTerminal() {
         terminal?.close()
         terminal = null
@@ -1494,6 +1482,32 @@ object ClientHolder {
  * Presence never reorders the list. Sorted here too because the roster
  * keeps a cached name when a fetch comes back without one.
  */
+/**
+ * A roster fetch merged with the roster shown before it, as the Devices
+ * list shows it: other members only, in display order. A relay fetch can
+ * come back empty for a member (no name, no presence): it keeps its
+ * previous values, its presence aged by [elapsedSecs], so one missed
+ * lookup does not flash a live member red under a generic label. A dead
+ * member still goes red on its own: the aged lastSeenSecs crosses the
+ * advert TTL. Membership, admin and connection always come from the fetch.
+ */
+fun mergeRoster(fetched: List<MeshMember>, prev: List<MeshMember>?, elapsedSecs: ULong, myNpub: String?): List<MeshMember> =
+    fetched.map { m ->
+        val p = prev?.firstOrNull { it.npub == m.npub }
+        if (p != null && m.name == null && m.lastSeenSecs == null) {
+            p.copy(
+                npub = m.npub,
+                admin = m.admin,
+                reachable = p.reachable || m.reachable,
+                control = p.control || m.control,
+                connected = m.connected,
+                lastSeenSecs = p.lastSeenSecs?.let { it + elapsedSecs },
+            )
+        } else {
+            m
+        }
+    }.filter { it.npub != myNpub }.displayOrder()
+
 fun List<MeshMember>.displayOrder(): List<MeshMember> = sortedWith(
     compareBy<MeshMember>(
         { it.name.isNullOrBlank() },

@@ -1,7 +1,5 @@
 package io.github.letdown2491.noscat
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
@@ -504,9 +502,8 @@ fun InviteDialog(onDismiss: () -> Unit) {
                 val code = code ?: ""
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(enabled = code.isNotEmpty(), onClick = {
-                        context.getSystemService(ClipboardManager::class.java)
-                            ?.setPrimaryClip(ClipData.newPlainText("Noscat pairing code", code))
-                        android.widget.Toast.makeText(context, "Pairing code copied", android.widget.Toast.LENGTH_SHORT).show()
+                        copyToClipboard(context, code, "Noscat pairing code")
+                        toast(context, "Pairing code copied")
                     }) {
                         Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
