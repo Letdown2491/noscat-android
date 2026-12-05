@@ -443,6 +443,17 @@ object ClientHolder {
      * node comes up and on ServicesChanged. The phone offers none. */
     val meshServices = mutableStateListOf<MeshService>()
 
+    /** A name served by backup hosts (0.10.0), with where it opens and
+     * the host serving it now. */
+    data class SharedRow(
+        val service: uniffi.noscat.SharedService,
+        val url: String?,
+        val serving: uniffi.noscat.SharedHost?,
+    )
+
+    /** Names served by backup hosts, kept on this phone (0.10.0). */
+    val shared = mutableStateListOf<SharedRow>()
+
     private const val JOIN_REQUESTS_MAX = 16
 
     /** Peers a clipboard share is in flight to (main thread only);
@@ -1069,14 +1080,54 @@ object ClientHolder {
     }
 
     /** Read the members' services again: an in-memory read, off the
-     * main thread (rule 6). */
+     * main thread (rule 6). The shared names come along. */
     fun refreshServices() {
         val c = client ?: return
         Thread {
             val list = runCatching { c.meshServices() }.getOrDefault(emptyList()).filter { !it.thisDevice }
+            val rows = sharedRows(c)
             main.post {
                 meshServices.clear()
                 meshServices.addAll(list)
+                shared.clear()
+                shared.addAll(rows)
+            }
+        }.start()
+    }
+
+    private fun sharedRows(c: NoscatClient): List<SharedRow> =
+        runCatching {
+            c.sharedServices().map { SharedRow(it, c.sharedUrl(it.name), c.sharedHost(it.name)) }
+        }.getOrDefault(emptyList())
+
+    /** Save a shared name (new, or replacing one by that name), off the
+     * main thread; [done] gets the error for the dialog, null on success,
+     * on the main thread. A rename saves the new name, then forgets [old]. */
+    fun saveShared(service: uniffi.noscat.SharedService, old: String?, done: (String?) -> Unit) {
+        val c = client ?: return done("Connect first")
+        Thread {
+            val err = runCatching { c.setSharedService(service) }.exceptionOrNull()
+            if (err == null && old != null && old != service.name) {
+                runCatching { c.removeSharedService(old) }
+            }
+            val rows = sharedRows(c)
+            main.post {
+                shared.clear()
+                shared.addAll(rows)
+                done(err?.let { it.message ?: "Could not save it" })
+            }
+        }.start()
+    }
+
+    /** Forget a shared name. */
+    fun removeShared(name: String) {
+        val c = client ?: return
+        Thread {
+            runCatching { c.removeSharedService(name) }
+            val rows = sharedRows(c)
+            main.post {
+                shared.clear()
+                shared.addAll(rows)
             }
         }.start()
     }
@@ -1233,6 +1284,7 @@ object ClientHolder {
             forwards.clear()
             forwardServices.clear()
             meshServices.clear()
+            shared.clear()
             pendingClipboard.clear()
         }
     }
@@ -1313,6 +1365,7 @@ object ClientHolder {
             forwards.clear()
             forwardServices.clear()
             meshServices.clear()
+            shared.clear()
             pendingClipboard.clear()
         }
         // A stale persisted roster would show mesh peers while standalone.

@@ -1168,6 +1168,11 @@ private fun ServicesScreen() {
     val forwards = ClientHolder.forwards
     val services = ClientHolder.meshServices
     var forwardTo by remember { mutableStateOf<MeshService?>(null) }
+    // The shared name dialog, and the name it changes (null: a new one).
+    var sharedOpen by remember { mutableStateOf(false) }
+    var sharedExisting by remember { mutableStateOf<uniffi.noscat.SharedService?>(null) }
+    val shared = ClientHolder.shared
+    val webServices = services.filter { it.service.kind == ServiceKind.WEB }
     // Stop offers Undo: the same forward again (open connections through
     // it are gone either way), as on the desktop.
     val scope = rememberCoroutineScope()
@@ -1203,6 +1208,37 @@ private fun ServicesScreen() {
             }
             items(list, key = { "svc-$npub-${it.service.name}" }) { m ->
                 ServiceRow(m, onForward = { forwardTo = m })
+            }
+        }
+
+        // Names served by backup hosts (0.10.0): one name for a web app
+        // several members run, opening whichever answers first.
+        if (shared.isNotEmpty() || webServices.isNotEmpty()) {
+            item { SectionLabel("Shared names") }
+            if (shared.isEmpty()) {
+                item {
+                    Text(
+                        "When several devices run the same web app, one name can open whichever of them answers first.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+            }
+            items(shared.toList(), key = { "shared-${it.service.name}" }) { r ->
+                SharedRowItem(r, onEdit = { sharedExisting = r.service; sharedOpen = true })
+            }
+            if (webServices.isNotEmpty()) {
+                item {
+                    TextButton(
+                        onClick = { sharedExisting = null; sharedOpen = true },
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    ) {
+                        Icon(Icons.Outlined.Add, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("New shared name")
+                    }
+                }
             }
         }
 
@@ -1255,6 +1291,123 @@ private fun ServicesScreen() {
     SnackbarHost(hostState = snackbar, modifier = Modifier.align(Alignment.BottomCenter))
     }
     forwardTo?.let { ForwardDialog(it, onDismiss = { forwardTo = null }) }
+    if (sharedOpen) SharedDialog(sharedExisting, webServices, onDismiss = { sharedOpen = false })
+}
+
+/** A host as people read it: "immich on Home Server". */
+private fun hostWords(h: uniffi.noscat.SharedHost): String = "${h.service} on ${ClientHolder.nameOf(h.npub)}"
+
+/** A shared name: where it opens and which device serves it now, with
+ * Open, Copy address, Change and Forget. */
+@Composable
+private fun SharedRowItem(r: ClientHolder.SharedRow, onEdit: () -> Unit) {
+    val context = LocalContext.current
+    val url = r.url
+    ListItem(
+        leadingContent = {
+            IconTile(
+                Icons.Outlined.Language,
+                if (r.serving != null) Palette.Success else Palette.Offline,
+                r.serving?.let { "Served by ${hostWords(it)}" } ?: "Not opened yet",
+            )
+        },
+        headlineContent = { Text(r.service.name, fontWeight = FontWeight.Medium) },
+        supportingContent = {
+            Text(
+                r.serving?.let { "served by ${hostWords(it)}" } ?: r.service.hosts.joinToString(", then ") { hostWords(it) },
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (url != null) {
+                    IconButton(onClick = {
+                        try {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        } catch (_: ActivityNotFoundException) {
+                            toast(context, "No browser to open it in")
+                        }
+                    }) { Icon(Icons.Outlined.OpenInNew, contentDescription = "Open ${r.service.name} in the browser") }
+                }
+                IconButton(onClick = onEdit) {
+                    Icon(Icons.Outlined.Edit, contentDescription = "Change the devices that serve ${r.service.name}")
+                }
+                IconButton(onClick = { ClientHolder.removeShared(r.service.name) }) {
+                    Icon(Icons.Outlined.Delete, contentDescription = "Forget ${r.service.name}")
+                }
+            }
+        },
+    )
+}
+
+/** New or changed shared name: its name, and the members' web services
+ * that serve it, first choice first, in the order tapped. */
+@Composable
+private fun SharedDialog(existing: uniffi.noscat.SharedService?, candidates: List<MeshService>, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf(existing?.name ?: "") }
+    val hosts = remember { mutableStateListOf<uniffi.noscat.SharedHost>().apply { existing?.hosts?.let { addAll(it) } } }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Outlined.Language, contentDescription = null) },
+        title = { Text(if (existing == null) "New shared name" else "Change ${existing.name}") },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.lowercase().filter { c -> c.isLetterOrDigit() || c == '-' }.take(63); error = null },
+                    label = { Text("Name") },
+                    supportingText = { Text("Opens at ${name.ifEmpty { "name" }}.shared.localhost") },
+                    singleLine = true,
+                )
+                Text("Devices that serve it, first choice first", style = MaterialTheme.typography.labelMedium)
+                candidates.forEach { m ->
+                    val h = uniffi.noscat.SharedHost(m.npub, m.service.name)
+                    val at = hosts.indexOf(h)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                if (at >= 0) hosts.removeAt(at) else hosts.add(h)
+                                error = null
+                            }
+                            .padding(vertical = 4.dp),
+                    ) {
+                        Checkbox(checked = at >= 0, onCheckedChange = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (at >= 0) "${at + 1}. ${hostWords(h)}" else hostWords(h))
+                    }
+                }
+                Text(
+                    "It stays with one device until that device cannot be reached, then moves to the next. " +
+                        "The devices share no data, so moving may need a new sign-in, and each can receive the " +
+                        "site's login cookies: choose only devices you trust with that login.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !busy && name.isNotEmpty() && hosts.isNotEmpty(),
+                onClick = {
+                    busy = true
+                    ClientHolder.saveShared(uniffi.noscat.SharedService(name, hosts.toList()), existing?.name) { err ->
+                        busy = false
+                        if (err == null) onDismiss() else error = err
+                    }
+                },
+            ) { Text(if (busy) "Saving..." else "Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 /** A URL fit to show: never one naming a device by its key, only by its

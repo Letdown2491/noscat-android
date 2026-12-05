@@ -90,6 +90,8 @@ app (it starts as the service's own port, above 1024: 22 becomes 8022);
 running forwards are listed below with Copy and Stop (with Undo). A device can also offer a service on its own network, such as a printer or a NAS (new in 0.10): it shows as "on its network" and opens the same way. The phone itself
 offers no services.
 
+**Shared names** (new in 0.10) give one name to a web app several devices run, such as a photo library on two servers: `http://photos.shared.localhost:7080` opens the first device that answers, chosen in order in **New shared name**, and stays with it until it cannot be reached, then moves to the next. The devices share no data, so moving may need a new sign-in, and each can receive the site's login cookies: choose only devices you trust with that login. The name stays on the phone.
+
 The logo at the top right shows the connection as a ring (green connected,
 amber connecting, red offline); tap it for the mesh, Invite a device,
 Settings and Disconnect. Settings > Diagnostics shows the event log; **Copy**
