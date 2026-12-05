@@ -82,7 +82,7 @@ data class AccessSnapshot(
  * does, or the client restarts. Null while loading or with no client. */
 @Composable
 fun rememberAccess(): AccessSnapshot? {
-    val keys = ClientHolder.roster.orEmpty().filter { !it.thisDevice }.map { it.npub }
+    val keys = others().map { it.npub }
     val snapshot by produceState<AccessSnapshot?>(null, ClientHolder.accessVersion, keys, ClientHolder.client) {
         value = withContext(Dispatchers.IO) {
             val defaults = ClientHolder.accessDefaults() ?: return@withContext null
@@ -137,6 +137,17 @@ fun AccessScreen(device: String?, onDevice: (String?) -> Unit) {
     }
 }
 
+/** Run an access change off the main thread; when it does not take, say
+ * so rather than look ignored. */
+internal suspend fun changeOrSay(context: android.content.Context, failure: String, change: suspend () -> Boolean) {
+    if (!withContext(Dispatchers.IO) { change() }) toast(context, failure)
+}
+
+/** Block or unblock a device: from its row's menu and from its Access
+ * page, the same way. */
+internal suspend fun setBlockedOrSay(context: android.content.Context, npub: String, blocked: Boolean) =
+    changeOrSay(context, if (blocked) "Couldn't block it" else "Couldn't unblock it") { ClientHolder.setBlocked(npub, blocked) }
+
 private fun others(): List<uniffi.noscat.MeshMember> =
     ClientHolder.roster.orEmpty().filter { !it.thisDevice }.displayOrder()
 
@@ -189,11 +200,7 @@ private fun AccessDevice(npub: String, access: AccessSnapshot) {
     var confirmBlock by remember { mutableStateOf(false) }
     val context = LocalContext.current
     // Every change says when it did not take, rather than looking ignored.
-    val run: (suspend () -> Boolean) -> Unit = { f ->
-        scope.launch {
-            if (!withContext(Dispatchers.IO) { f() }) toast(context, "Couldn't change it")
-        }
-    }
+    val run: (suspend () -> Boolean) -> Unit = { f -> scope.launch { changeOrSay(context, "Couldn't change it", f) } }
 
     Column(
         Modifier.fillMaxSize().padding(16.dp),
@@ -222,7 +229,7 @@ private fun AccessDevice(npub: String, access: AccessSnapshot) {
             ) {
                 Switch(
                     checked = blocked,
-                    onCheckedChange = { on -> if (on) confirmBlock = true else run { ClientHolder.setBlocked(npub, false) } },
+                    onCheckedChange = { on -> if (on) confirmBlock = true else scope.launch { setBlockedOrSay(context, npub, false) } },
                 )
             }
         }
@@ -246,7 +253,7 @@ private fun AccessDevice(npub: String, access: AccessSnapshot) {
     if (confirmBlock) {
         BlockDialog(name, onDismiss = { confirmBlock = false }) {
             confirmBlock = false
-            run { ClientHolder.setBlocked(npub, true) }
+            scope.launch { setBlockedOrSay(context, npub, true) }
         }
     }
 }
@@ -262,10 +269,9 @@ private fun AccessDefaults(access: AccessSnapshot) {
     var pending by remember { mutableStateOf<Boolean?>(null) }
     val apply: (Boolean) -> Unit = { allow ->
         scope.launch {
-            val ok = withContext(Dispatchers.IO) {
+            changeOrSay(context, "Couldn't change it") {
                 ClientHolder.setAccess(null, AccessGroup.SEND, if (allow) AccessRule.ALLOW else AccessRule.DENY)
             }
-            if (!ok) toast(context, "Couldn't change it")
         }
     }
     var intro = if (follow.isEmpty()) "No device follows the defaults right now." else "Applies now to ${follow.joinToString(", ")}."

@@ -1089,10 +1089,14 @@ object ClientHolder {
             main.post {
                 meshServices.clear()
                 meshServices.addAll(list)
-                shared.clear()
-                shared.addAll(rows)
+                setShared(rows)
             }
         }.start()
+    }
+
+    private fun setShared(rows: List<SharedRow>) {
+        shared.clear()
+        shared.addAll(rows)
     }
 
     private fun sharedRows(c: NoscatClient): List<SharedRow> =
@@ -1114,8 +1118,7 @@ object ClientHolder {
             }
             val rows = sharedRows(c)
             main.post {
-                shared.clear()
-                shared.addAll(rows)
+                setShared(rows)
                 done(err)
             }
         }.start()
@@ -1128,8 +1131,7 @@ object ClientHolder {
             val failed = runCatching { c.removeSharedService(name) }.isFailure
             val rows = sharedRows(c)
             main.post {
-                shared.clear()
-                shared.addAll(rows)
+                setShared(rows)
                 if (failed) appContext?.let { toast(it, "Couldn't forget $name") }
             }
         }.start()
