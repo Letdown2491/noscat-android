@@ -72,7 +72,7 @@ layer stays native Kotlin instead of a cross-platform framework.
   bar and has its own top bar), Files (Received/Sent segmented; Clear sent
   history is in the top bar's overflow menu, Sent side only), Services
   (In the mesh: other members' services grouped by member, Open and Copy
-  address for web ones, Forward for TCP ones, icon actions, a status ring
+  address for web ones, Forward for TCP ones (by name, `forwardService`, so a member's services on its network work too; those have port 0 and read "on its network"), icon actions, a status ring
   around each round icon; then the running port forwards, shown only
   while any run; a forward starts from a service's Forward
   (`ForwardDialog`, the local port starting as the service's, above

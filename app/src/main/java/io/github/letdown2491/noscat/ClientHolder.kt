@@ -1051,14 +1051,16 @@ object ClientHolder {
     }
 
     /** Forward a local port to one of a member's services (a TCP one:
-     * SSH, a database). Its row appears in [forwards] like any forward. */
-    fun forwardService(target: String, localPort: UShort, service: String, remotePort: UShort) {
+     * SSH, a database), opened by name so its services on its network work
+     * too (0.10.0). Its row appears in [forwards] like any forward. */
+    fun forwardService(target: String, localPort: UShort, service: uniffi.noscat.Service) {
         val c = client ?: run { logLine("forward aborted: client is not running"); return }
+        val name = service.name
         Thread {
-            runCatching { c.forwardPort(target, localPort, remotePort) }.fold(
+            runCatching { c.forwardService(target, localPort, service) }.fold(
                 { id ->
-                    logLine("forward $id dialled: localhost:$localPort -> $service on ${target.take(16)}...")
-                    main.post { forwardServices[id] = service }
+                    logLine("forward $id dialled: localhost:$localPort -> $name on ${target.take(16)}...")
+                    main.post { forwardServices[id] = name }
                     refreshForwards()
                 },
                 { logLine("forward failed: ${it.message}") },

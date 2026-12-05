@@ -87,7 +87,7 @@ and **Open**, which opens it in the phone's browser at an address like
 the phone while it is connected). A TCP service (SSH, a database) has
 **Forward**: a port on the phone that reaches it, for an SSH or database
 app (it starts as the service's own port, above 1024: 22 becomes 8022);
-running forwards are listed below with Copy and Stop (with Undo). The phone itself
+running forwards are listed below with Copy and Stop (with Undo). A device can also offer a service on its own network, such as a printer or a NAS (new in 0.10): it shows as "on its network" and opens the same way. The phone itself
 offers no services.
 
 The logo at the top right shows the connection as a ring (green connected,

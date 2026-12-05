@@ -1139,7 +1139,7 @@ private fun ForwardDialog(m: MeshService, onDismiss: () -> Unit) {
                     val pp = p ?: return@Button
                     scope.launch {
                         withContext(Dispatchers.IO) {
-                            ClientHolder.forwardService(m.npub, pp, m.service.name, m.service.port)
+                            ClientHolder.forwardService(m.npub, pp, m.service)
                         }
                         onDismiss()
                     }
@@ -1238,7 +1238,7 @@ private fun ServicesScreen() {
                                         )
                                         if (r == SnackbarResult.ActionPerformed) {
                                             localPort.toUShortOrNull()?.let {
-                                                ClientHolder.forwardService(f.target, it, service.service.name, service.service.port)
+                                                ClientHolder.forwardService(f.target, it, service.service)
                                             }
                                         }
                                     }
@@ -1285,6 +1285,7 @@ private fun ServiceRow(m: MeshService, onForward: () -> Unit) {
         supportingContent = {
             Text(
                 when {
+                    !web && m.service.port == 0.toUShort() -> "TCP, on its network"
                     !web -> "TCP, port ${m.service.port}"
                     url == null -> "opens in the browser while Noscat is connected"
                     else -> shownUrl(url) ?: "web"
