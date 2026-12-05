@@ -924,7 +924,8 @@ object ClientHolder {
             is Event.MeshChangeUndone -> {}
             // A phone hosts no terminal and asks nobody: the prompts are
             // never enabled, so these do not arrive.
-            is Event.AccessRequest, is Event.AccessResolved,
+            // A refusal shows in Activity, which the phone gains in 0.11.0.
+            is Event.AccessRequest, is Event.AccessResolved, is Event.AccessRefused,
             is Event.TerminalOpened, is Event.TerminalClosed -> {}
             is Event.TerminalWaiting -> main.post {
                 terminal?.takeIf { it.peer == event.peer && it.state == RemoteTerminal.State.Opening }
@@ -1352,6 +1353,7 @@ object ClientHolder {
         is Event.JoinRequest -> "${event.name ?: event.peer} asks to join the mesh"
         is Event.AccessRequest -> "${event.peer} asks for ${event.group}"
         is Event.AccessResolved -> "${event.peer} ${event.group}: ${event.outcome}"
+        is Event.AccessRefused -> "${event.peer} refused for ${event.service ?: event.group}"
         is Event.TerminalWaiting -> "waiting for ${event.peer} to approve the terminal"
         is Event.TerminalOpened -> "terminal opened by ${event.peer}"
         is Event.TerminalClosed -> "terminal of ${event.peer} closed"
@@ -1458,11 +1460,28 @@ object ClientHolder {
 
     fun accessCustom(): Set<String> = runCatching { client?.accessCustom()?.toSet() }.getOrNull() ?: emptySet()
 
+    /** Bumped after every access change, so the screens showing rules
+     * (Access, Settings' summary, the device menu) read them again. */
+    var accessVersion by mutableStateOf(0)
+
+    private fun accessChanged(ok: Boolean): Boolean {
+        onMain { accessVersion++ }
+        return ok
+    }
+
     /** Null npub: the default for every member; null rule: back to it. */
     fun setAccess(npub: String?, group: AccessGroup, rule: AccessRule?): Boolean =
-        runCatching { client?.setAccess(npub, group, rule) != null }.getOrDefault(false)
+        accessChanged(runCatching { client?.setAccess(npub, group, rule) != null }.getOrDefault(false))
 
-    fun resetAccess(npub: String): Boolean = runCatching { client?.resetAccess(npub) != null }.getOrDefault(false)
+    fun resetAccess(npub: String): Boolean =
+        accessChanged(runCatching { client?.resetAccess(npub) != null }.getOrDefault(false))
+
+    /** Blocked devices (0.10.0): refused everything, still in the mesh,
+     * their rules kept for when they are unblocked. */
+    fun blocked(): Set<String> = runCatching { client?.blocked()?.toSet() }.getOrNull() ?: emptySet()
+
+    fun setBlocked(npub: String, blocked: Boolean): Boolean =
+        accessChanged(runCatching { client?.setBlocked(npub, blocked) != null }.getOrDefault(false))
 
     // ---- the mesh's STUN servers (blocking: Dispatchers.IO) ------------------
 

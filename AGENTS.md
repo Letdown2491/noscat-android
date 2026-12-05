@@ -67,7 +67,7 @@ layer stays native Kotlin instead of a cross-platform framework.
   PHONE with rename, OTHER DEVICES; tap a row to chat; on the row Send a
   file, Terminal (devices that offer one) and a More button whose menu,
   anchored at it, has every action: chat, send a file, share
-  clipboard (previewed first), terminal. Long-press opens the same menu),
+  clipboard (previewed first), terminal, Access for this device, Block or Unblock. Long-press opens the same menu),
   Chat (list with last message, time, unread; a conversation hides the tab
   bar and has its own top bar), Files (Received/Sent segmented; Clear sent
   history is in the top bar's overflow menu, Sent side only), Services
@@ -84,7 +84,7 @@ layer stays native Kotlin instead of a cross-platform framework.
   Reconnect), and Settings opens as a page with a back arrow, in cards:
   This phone, Network (the mesh's STUN servers as an editable
   comma-separated `ip:port` field: `meshStun`/`setMeshStun`, as the
-  desktop's Settings > Network), Access, Appearance, Diagnostics, Danger
+  desktop's Settings > Network), Access (a summary and Open, see `Access.kt`), Appearance, Diagnostics, Danger
   zone. Disconnect acts at once
   (Reconnect undoes it); only Forget asks. Disconnect keeps the
   phone a member: `ClientHolder.disconnect` closes the client and sets the
@@ -132,10 +132,7 @@ layer stays native Kotlin instead of a cross-platform framework.
   time. The Terminal icon sits on rows of devices whose `control` is set
   (computers); a refusal greys it (`ClientHolder.terminalRefused`). A
   phone hosts no terminal and never enables access prompts.
-- Settings > Access (0.6): whether other devices may send things (files,
-  chat, clipboard) to this phone, for every device and per device, with
-  Reset back to the default. The only access group that applies to a
-  phone: it serves no ports and hosts no terminal. Kept on the phone.
+- `app/.../Access.kt` (0.10.0): the Access page, opened from Settings' Access card (a summary line and Open) or straight to one device from its menu on Devices ("Access for this device"; Back then closes the page instead of showing the list). Two tabs: Devices (a list with a line each: Blocked, its own send rule, or Follows the defaults; a device's page has Block above Send things, Allow or Block, greyed while blocked, and Use the defaults when it has its own rules) and Defaults (Send things for devices without their own rules; a change that affects any device names them in a confirmation). Block is also in the device menu, with `BlockDialog`; Unblock acts at once. Sending is the only group that applies to a phone: it serves no ports and hosts no terminal. Kept on the phone. Rules load off the main thread in `rememberAccess`, again whenever `ClientHolder.accessVersion` changes (every `setAccess`, `resetAccess` and `setBlocked` bumps it). Activity comes in 0.11.0, with screen requests.
 - `app/.../NoscatService.kt`: the foreground service that keeps the client
   alive while the app is in the background. `startIfWanted` runs it only
   in a mesh and not disconnected, while the app is visible. The app starts the device one way, `ClientHolder.ensureRunning` (from `onStart`, after a join and on reconnect): the service when it is wanted, else a client for the app alone. Its type is

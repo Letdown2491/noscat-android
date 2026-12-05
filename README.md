@@ -112,9 +112,7 @@ Settings > **Network** lists the mesh's STUN servers (`ip:port`, comma
 separated), from which its devices learn their public address; a change is
 shared with every member and used from each device's next start.
 
-Settings > **Access** chooses which devices may send files, messages and
-clipboard text to this phone: a rule for every device, and one per device
-where it should differ. The choice stays on the phone.
+**Access** (open it from Settings, or from a device's menu on Devices) decides which devices may send files, messages and clipboard text to this phone. **Devices** lists them; choose one to allow or block its sending, or **Block** it, which refuses everything from it without removing it from the mesh and keeps its rules for when you unblock it. **Defaults** sets the rule for devices without their own, and names the devices a change affects before making it. A device's menu also has **Block**, after a confirmation. The rules stay on the phone.
 
 ## Presence
 

@@ -221,6 +221,26 @@ private fun Root() {
     // The open conversation (Chat tab), or null for the list.
     var chatPeer by rememberSaveable { mutableStateOf<String?>(null) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    // Access (0.10.0), a page over the rest: the device open in it (null:
+    // its tabs), and whether it was opened straight to that device (Back
+    // then closes it rather than showing the list).
+    var accessOpen by rememberSaveable { mutableStateOf(false) }
+    var accessDevice by rememberSaveable { mutableStateOf<String?>(null) }
+    var accessDirect by rememberSaveable { mutableStateOf(false) }
+    val closeAccess: () -> Unit = {
+        if (accessDevice != null && !accessDirect) {
+            accessDevice = null
+        } else {
+            accessOpen = false
+            accessDevice = null
+            accessDirect = false
+        }
+    }
+    val openAccess: (String?) -> Unit = { npub ->
+        accessOpen = true
+        accessDevice = npub
+        accessDirect = npub != null
+    }
     var sheetOpen by remember { mutableStateOf(false) }
     var inviteOpen by remember { mutableStateOf(false) }
     // Files: Received or Sent (the top bar's menu acts on Sent).
@@ -241,6 +261,7 @@ private fun Root() {
             chatPeer = it
             tab = Tab.Chat
             settingsOpen = false
+            accessOpen = false
             NavRequest.chat = null
         }
         NavRequest.tab?.let { key ->
@@ -254,8 +275,9 @@ private fun Root() {
         }
     }
 
-    val inConversation = tab == Tab.Chat && chatPeer != null && !settingsOpen
+    val inConversation = tab == Tab.Chat && chatPeer != null && !settingsOpen && !accessOpen
     BackHandler(enabled = settingsOpen) { settingsOpen = false }
+    BackHandler(enabled = accessOpen) { closeAccess() }
     BackHandler(enabled = inConversation) { chatPeer = null }
 
     // Disconnect is undone by Reconnect, so it acts at once (as on
@@ -294,6 +316,17 @@ private fun Root() {
     Scaffold(
         topBar = {
             when {
+                accessOpen -> TopAppBar(
+                    title = {
+                        val name = accessDevice?.let { n -> ClientHolder.roster?.firstOrNull { it.npub == n } }?.let { memberLabel(it) }
+                        Text(name ?: "Access")
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = closeAccess) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                    },
+                )
                 settingsOpen -> TopAppBar(
                     title = { Text("Settings") },
                     navigationIcon = {
@@ -331,7 +364,7 @@ private fun Root() {
             }
         },
         bottomBar = {
-            if (!settingsOpen && !inConversation) {
+            if (!settingsOpen && !accessOpen && !inConversation) {
                 NavigationBar {
                     Tab.entries.forEach { t ->
                         val count = when (t) {
@@ -363,13 +396,22 @@ private fun Root() {
                 .fillMaxSize(),
         ) {
             when {
+                accessOpen -> AccessScreen(
+                    device = accessDevice,
+                    onDevice = { accessDevice = it; accessDirect = false },
+                )
                 settingsOpen -> SettingsScreen(
+                    onAccess = { openAccess(null) },
                     onInvite = { inviteOpen = true },
                     onDisconnect = disconnect,
                     onReconnect = reconnect,
                     onForgotten = forgotten,
                 )
-                tab == Tab.Devices -> DevicesScreen(onOpenChat = openChat, onInvite = { inviteOpen = true })
+                tab == Tab.Devices -> DevicesScreen(
+                    onOpenChat = openChat,
+                    onInvite = { inviteOpen = true },
+                    onAccess = { openAccess(it) },
+                )
                 tab == Tab.Chat -> {
                     val peer = chatPeer
                     if (peer == null) {
@@ -652,9 +694,11 @@ private fun JoinScreen(onJoined: (String) -> Unit) {
  * service on the Services tab.) */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DevicesScreen(onOpenChat: (String) -> Unit, onInvite: () -> Unit) {
+private fun DevicesScreen(onOpenChat: (String) -> Unit, onInvite: () -> Unit, onAccess: (String) -> Unit) {
     val context = LocalContext.current
     val now = rememberNow()
+    // Whether each device is blocked, for its menu.
+    val access = rememberAccess()
     val members = ClientHolder.roster
     var clipTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var renaming by remember { mutableStateOf(false) }
@@ -732,6 +776,8 @@ private fun DevicesScreen(onOpenChat: (String) -> Unit, onInvite: () -> Unit) {
                         onTerminal = if (m.control) {
                             { ClientHolder.openTerminal(m.npub, memberLabel(m)) }
                         } else null,
+                        blocked = access?.blocked?.contains(m.npub) == true,
+                        onAccess = { onAccess(m.npub) },
                     )
                 }
             }
@@ -787,8 +833,12 @@ private fun DeviceRow(
     onSend: () -> Unit,
     onClipboard: () -> Unit,
     onTerminal: (() -> Unit)?,
+    blocked: Boolean,
+    onAccess: () -> Unit,
 ) {
     val name = memberLabel(member)
+    val scope = rememberCoroutineScope()
+    var confirmBlock by remember { mutableStateOf(false) }
     val refused = ClientHolder.terminalRefused[member.npub]
     val presence = member.presence(now)
     var menu by remember { mutableStateOf(false) }
@@ -866,11 +916,35 @@ private fun DeviceRow(
                                     onClick = { menu = false; onTerminal() },
                                 )
                             }
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text("Access for this device") },
+                                leadingIcon = { Icon(Icons.Outlined.Shield, null) },
+                                onClick = { menu = false; onAccess() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (blocked) "Unblock" else "Block") },
+                                leadingIcon = { Icon(Icons.Outlined.Block, null) },
+                                onClick = {
+                                    menu = false
+                                    if (blocked) {
+                                        scope.launch { withContext(Dispatchers.IO) { ClientHolder.setBlocked(member.npub, false) } }
+                                    } else {
+                                        confirmBlock = true
+                                    }
+                                },
+                            )
                         }
                     }
                 }
             },
         )
+    }
+    if (confirmBlock) {
+        BlockDialog(name, onDismiss = { confirmBlock = false }) {
+            confirmBlock = false
+            scope.launch { withContext(Dispatchers.IO) { ClientHolder.setBlocked(member.npub, true) } }
+        }
     }
 }
 
@@ -1507,6 +1581,7 @@ private fun TransferRow(
  * and immediate; Forget mesh, behind a confirm). */
 @Composable
 private fun SettingsScreen(
+    onAccess: () -> Unit,
     onInvite: () -> Unit,
     onDisconnect: () -> Unit,
     onReconnect: () -> Unit,
@@ -1584,7 +1659,7 @@ private fun SettingsScreen(
 
         NetworkCard()
 
-        AccessCard()
+        AccessSummaryCard(onOpen = onAccess)
 
         SettingsCard("Appearance") {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1714,65 +1789,6 @@ private fun SettingsScreen(
     }
 }
 
-/** Who may send things to this phone (files, chat, clipboard). A phone
- * serves no ports and hosts no terminal, so "send things" is the only
- * group that applies here. Rules stay on this phone. */
-@Composable
-private fun AccessCard() {
-    val scope = rememberCoroutineScope()
-    var version by remember { mutableStateOf(0) }
-    val members = ClientHolder.roster.orEmpty().filter { !it.thisDevice }.displayOrder()
-    val keys = members.map { it.npub }
-    val rules by produceState<AccessView?>(null, version, keys, ClientHolder.client) {
-        value = withContext(Dispatchers.IO) {
-            val defaults = ClientHolder.accessDefaults() ?: return@withContext null
-            val custom = ClientHolder.accessCustom()
-            AccessView(
-                everyone = defaults.send == AccessRule.ALLOW,
-                members = keys.associateWith { (ClientHolder.accessOf(it) ?: defaults).send == AccessRule.ALLOW },
-                custom = custom,
-            )
-        }
-    }
-    val set: (String?, Boolean?) -> Unit = { npub, allow ->
-        scope.launch {
-            withContext(Dispatchers.IO) {
-                if (npub != null && allow == null) ClientHolder.resetAccess(npub)
-                else ClientHolder.setAccess(npub, AccessGroup.SEND, if (allow == true) AccessRule.ALLOW else AccessRule.DENY)
-            }
-            version++
-        }
-    }
-    SettingsCard("Access") {
-        Text(
-            "Which devices can send files, messages and clipboard text to this phone. The choice stays on this phone.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
-        )
-        val r = rules
-        SettingRow("Every device", "Unless set below") {
-            Switch(checked = r?.everyone ?: true, enabled = r != null, onCheckedChange = { set(null, it) })
-        }
-        members.forEach { m ->
-            CardDivider()
-            val custom = r != null && m.npub in r.custom
-            SettingRow(memberLabel(m), if (custom) "Set for this device" else "As every device") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (custom) {
-                        TextButton(onClick = { set(m.npub, null) }) { Text("Reset") }
-                    }
-                    Switch(
-                        checked = r?.members?.get(m.npub) ?: true,
-                        enabled = r != null,
-                        onCheckedChange = { set(m.npub, it) },
-                    )
-                }
-            }
-        }
-    }
-}
-
 /** The mesh's STUN servers, as on the desktop's Settings > Network: shared
  * by every member, used from each device's next start. */
 @Composable
@@ -1831,10 +1847,8 @@ private fun NetworkCard() {
     }
 }
 
-private data class AccessView(val everyone: Boolean, val members: Map<String, Boolean>, val custom: Set<String>)
-
 @Composable
-private fun SettingsCard(title: String, danger: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsCard(title: String, danger: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     Column {
         Text(
             title.uppercase(),
@@ -1854,7 +1868,7 @@ private fun SettingsCard(title: String, danger: Boolean = false, content: @Compo
 
 /** A setting: title and description on the left, its control on the right. */
 @Composable
-private fun SettingRow(title: String, description: String?, control: @Composable () -> Unit) {
+internal fun SettingRow(title: String, description: String?, control: @Composable () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -1871,7 +1885,7 @@ private fun SettingRow(title: String, description: String?, control: @Composable
 }
 
 @Composable
-private fun CardDivider() {
+internal fun CardDivider() {
     HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
 }
 
@@ -2199,7 +2213,7 @@ private fun listTime(at: Long): String {
 }
 
 /** The best label for a device: its friendly name, else a generic one. */
-private fun memberLabel(member: MeshMember): String =
+internal fun memberLabel(member: MeshMember): String =
     member.name?.takeIf { it.isNotBlank() } ?: "Device"
 
 private fun formatSize(bytes: Long): String = when {
