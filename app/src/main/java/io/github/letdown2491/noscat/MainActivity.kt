@@ -112,6 +112,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         ClientHolder.inForeground = true
+        ClientHolder.resumes++
         // Every start of the app (onCreate comes first) and every return
         // to it: the device runs as it should (ensureRunning).
         ClientHolder.ensureRunning(this)
@@ -270,6 +271,11 @@ private fun Root() {
             } else {
                 Tab.entries.firstOrNull { it.key == key }?.let { tab = it }
                 settingsOpen = false
+                // Access sits above the tabs: close it, or the tab the
+                // notification asked for stays hidden under it.
+                accessOpen = false
+                accessDevice = null
+                accessDirect = false
             }
             NavRequest.tab = null
         }
@@ -838,6 +844,7 @@ private fun DeviceRow(
 ) {
     val name = memberLabel(member)
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var confirmBlock by remember { mutableStateOf(false) }
     val refused = ClientHolder.terminalRefused[member.npub]
     val presence = member.presence(now)
@@ -917,18 +924,25 @@ private fun DeviceRow(
                                 )
                             }
                             HorizontalDivider()
+                            // Both need the running client: offline the
+                            // rules cannot be read or changed.
+                            val connected = ClientHolder.client != null
                             DropdownMenuItem(
                                 text = { Text("Access for this device") },
                                 leadingIcon = { Icon(Icons.Outlined.Shield, null) },
+                                enabled = connected,
                                 onClick = { menu = false; onAccess() },
                             )
                             DropdownMenuItem(
                                 text = { Text(if (blocked) "Unblock" else "Block") },
                                 leadingIcon = { Icon(Icons.Outlined.Block, null) },
+                                enabled = connected,
                                 onClick = {
                                     menu = false
                                     if (blocked) {
-                                        scope.launch { withContext(Dispatchers.IO) { ClientHolder.setBlocked(member.npub, false) } }
+                                        scope.launch {
+                                            if (!withContext(Dispatchers.IO) { ClientHolder.setBlocked(member.npub, false) }) toast(context, "Couldn't unblock it")
+                                        }
                                     } else {
                                         confirmBlock = true
                                     }
@@ -943,7 +957,9 @@ private fun DeviceRow(
     if (confirmBlock) {
         BlockDialog(name, onDismiss = { confirmBlock = false }) {
             confirmBlock = false
-            scope.launch { withContext(Dispatchers.IO) { ClientHolder.setBlocked(member.npub, true) } }
+            scope.launch {
+                if (!withContext(Dispatchers.IO) { ClientHolder.setBlocked(member.npub, true) }) toast(context, "Couldn't block it")
+            }
         }
     }
 }
@@ -1161,7 +1177,8 @@ private fun ServicesScreen() {
     val context = LocalContext.current
     // The holder's registries reconcile themselves via ForwardStopped and
     // ServicesChanged; this picks up anything since the tab was last open.
-    LaunchedEffect(Unit) {
+    // Again on each return to the app: a shared name may have moved hosts.
+    LaunchedEffect(ClientHolder.resumes) {
         ClientHolder.refreshForwards()
         ClientHolder.refreshServices()
     }
@@ -1302,6 +1319,18 @@ private fun hostWords(h: uniffi.noscat.SharedHost): String = "${h.service} on ${
 @Composable
 private fun SharedRowItem(r: ClientHolder.SharedRow, onEdit: () -> Unit) {
     val context = LocalContext.current
+    var confirmForget by remember { mutableStateOf(false) }
+    if (confirmForget) {
+        AlertDialog(
+            onDismissRequest = { confirmForget = false },
+            title = { Text("Forget ${r.service.name}?") },
+            text = { Text("Its address stops opening on this phone. The devices keep their services.") },
+            confirmButton = {
+                TextButton(onClick = { confirmForget = false; ClientHolder.removeShared(r.service.name) }) { Text("Forget") }
+            },
+            dismissButton = { TextButton(onClick = { confirmForget = false }) { Text("Cancel") } },
+        )
+    }
     val url = r.url
     ListItem(
         leadingContent = {
@@ -1333,7 +1362,7 @@ private fun SharedRowItem(r: ClientHolder.SharedRow, onEdit: () -> Unit) {
                 IconButton(onClick = onEdit) {
                     Icon(Icons.Outlined.Edit, contentDescription = "Change the devices that serve ${r.service.name}")
                 }
-                IconButton(onClick = { ClientHolder.removeShared(r.service.name) }) {
+                IconButton(onClick = { confirmForget = true }) {
                     Icon(Icons.Outlined.Delete, contentDescription = "Forget ${r.service.name}")
                 }
             }
@@ -1360,28 +1389,36 @@ private fun SharedDialog(existing: uniffi.noscat.SharedService?, candidates: Lis
             ) {
                 OutlinedTextField(
                     value = name,
-                    onValueChange = { name = it.lowercase().filter { c -> c.isLetterOrDigit() || c == '-' }.take(63); error = null },
+                    // The core's rule: ASCII letters, digits and '-'.
+                    onValueChange = { name = it.lowercase().filter { c -> c in 'a'..'z' || c in '0'..'9' || c == '-' }.take(63); error = null },
                     label = { Text("Name") },
                     supportingText = { Text("Opens at ${name.ifEmpty { "name" }}.shared.localhost") },
                     singleLine = true,
                 )
                 Text("Devices that serve it, first choice first", style = MaterialTheme.typography.labelMedium)
-                candidates.forEach { m ->
-                    val h = uniffi.noscat.SharedHost(m.npub, m.service.name)
+                // Hosts saved earlier that no member offers now stay
+                // listed, so they can be taken out and the numbers add up.
+                val offered = candidates.map { uniffi.noscat.SharedHost(it.npub, it.service.name) }
+                (offered + hosts.filter { it !in offered }).forEach { h ->
                     val at = hosts.indexOf(h)
+                    val gone = h !in offered
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
-                                if (at >= 0) hosts.removeAt(at) else hosts.add(h)
-                                error = null
+                                when {
+                                    at >= 0 -> { hosts.removeAt(at); error = null }
+                                    hosts.size >= 8 -> error = "At most 8 devices may serve one name"
+                                    else -> { hosts.add(h); error = null }
+                                }
                             }
                             .padding(vertical = 4.dp),
                     ) {
                         Checkbox(checked = at >= 0, onCheckedChange = null)
                         Spacer(Modifier.width(8.dp))
-                        Text(if (at >= 0) "${at + 1}. ${hostWords(h)}" else hostWords(h))
+                        val words = if (gone) "${hostWords(h)} (not offered now)" else hostWords(h)
+                        Text(if (at >= 0) "${at + 1}. $words" else words)
                     }
                 }
                 Text(
@@ -1398,6 +1435,15 @@ private fun SharedDialog(existing: uniffi.noscat.SharedService?, candidates: Lis
             Button(
                 enabled = !busy && name.isNotEmpty() && hosts.isNotEmpty(),
                 onClick = {
+                    // The core refuses these too, in words for the CLI.
+                    val taken = name != existing?.name && ClientHolder.shared.any { it.service.name == name }
+                    error = when {
+                        name.startsWith("-") || name.endsWith("-") -> "A name cannot start or end with '-'"
+                        name.all { it.isDigit() } -> "A name needs a letter"
+                        taken -> "There is already a shared name $name: change that one instead"
+                        else -> null
+                    }
+                    if (error != null) return@Button
                     busy = true
                     ClientHolder.saveShared(uniffi.noscat.SharedService(name, hosts.toList()), existing?.name) { err ->
                         busy = false

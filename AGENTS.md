@@ -77,7 +77,14 @@ layer stays native Kotlin instead of a cross-platform framework.
   while any run; a forward starts from a service's Forward
   (`ForwardDialog`, the local port starting as the service's, above
   1024), nowhere else; the phone offers no services itself; device rows
-  list each member's services). Selected tabs use filled
+  list each member's services; then Shared names (0.10.0): `SharedRowItem`
+  with Open, Change and Forget (confirmed), `SharedDialog` for a new or
+  changed name, hosts first choice first, at most 8, hosts no member
+  offers now listed as "(not offered now)" so they can be removed, and a
+  name another shared name has refused; `ClientHolder.shared`,
+  `saveShared` (a rename forgets the old name and reports when it cannot)
+  and `removeShared`, read again on each return to the app
+  (`ClientHolder.resumes`)). Selected tabs use filled
   icons, others outlined, all one size. Settings is not a tab: the logo
   button at the top right opens the mesh sheet (mesh name, "Connected N of
   M" counting other devices, Invite a device, Settings, Disconnect or

@@ -28,12 +28,14 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -113,8 +115,19 @@ fun AccessScreen(device: String?, onDevice: (String?) -> Unit) {
                 }
             }
         }
+        // A device page for a device that left the mesh closes.
+        val gone = device != null && ClientHolder.roster?.none { it.npub == device } == true
+        if (gone) LaunchedEffect(device) { onDevice(null) }
         when {
-            access == null -> Row(Modifier.fillMaxWidth().padding(32.dp), horizontalArrangement = Arrangement.Center) {
+            // Without a running client there is nothing to load: say so
+            // rather than spin.
+            ClientHolder.client == null -> Text(
+                "Connect to see and change what each device may do.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(24.dp),
+            )
+            access == null || gone -> Row(Modifier.fillMaxWidth().padding(32.dp), horizontalArrangement = Arrangement.Center) {
                 CircularProgressIndicator()
             }
             device != null -> AccessDevice(device, access)
@@ -168,13 +181,19 @@ private fun AccessDevices(access: AccessSnapshot, onDevice: (String?) -> Unit) {
 private fun AccessDevice(npub: String, access: AccessSnapshot) {
     val scope = rememberCoroutineScope()
     val member = ClientHolder.roster.orEmpty().firstOrNull { it.npub == npub }
-    val name = member?.let { memberLabel(it) } ?: "This device"
+    val name = member?.let { memberLabel(it) } ?: "Removed device"
     val now = rememberNow()
     val blocked = npub in access.blocked
     val custom = npub in access.custom
     val send = access.send[npub] ?: access.defaultSend
     var confirmBlock by remember { mutableStateOf(false) }
-    val run: (suspend () -> Unit) -> Unit = { f -> scope.launch { withContext(Dispatchers.IO) { f() } } }
+    val context = LocalContext.current
+    // Every change says when it did not take, rather than looking ignored.
+    val run: (suspend () -> Boolean) -> Unit = { f ->
+        scope.launch {
+            if (!withContext(Dispatchers.IO) { f() }) toast(context, "Couldn't change it")
+        }
+    }
 
     Column(
         Modifier.fillMaxSize().padding(16.dp),
@@ -237,18 +256,24 @@ private fun AccessDefaults(access: AccessSnapshot) {
     val scope = rememberCoroutineScope()
     val members = others()
     val follow = members.filter { it.npub !in access.custom && it.npub !in access.blocked }.map { memberLabel(it) }
-    val own = members.filter { it.npub in access.custom || it.npub in access.blocked }.map { memberLabel(it) }
+    val own = members.filter { it.npub in access.custom && it.npub !in access.blocked }.map { memberLabel(it) }
+    val blockedNames = members.filter { it.npub in access.blocked }.map { memberLabel(it) }
+    val context = LocalContext.current
     var pending by remember { mutableStateOf<Boolean?>(null) }
     val apply: (Boolean) -> Unit = { allow ->
         scope.launch {
-            withContext(Dispatchers.IO) {
+            val ok = withContext(Dispatchers.IO) {
                 ClientHolder.setAccess(null, AccessGroup.SEND, if (allow) AccessRule.ALLOW else AccessRule.DENY)
             }
+            if (!ok) toast(context, "Couldn't change it")
         }
     }
     var intro = if (follow.isEmpty()) "No device follows the defaults right now." else "Applies now to ${follow.joinToString(", ")}."
     if (own.isNotEmpty()) {
         intro += " ${own.joinToString(", ")} ${if (own.size == 1) "has" else "have"} rules of its own and ${if (own.size == 1) "is" else "are"} not affected."
+    }
+    if (blockedNames.isNotEmpty()) {
+        intro += " ${blockedNames.joinToString(", ")} ${if (blockedNames.size == 1) "is" else "are"} blocked."
     }
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("For devices without rules of their own", style = MaterialTheme.typography.titleSmall)

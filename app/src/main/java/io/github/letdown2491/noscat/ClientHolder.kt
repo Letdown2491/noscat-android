@@ -1106,15 +1106,17 @@ object ClientHolder {
     fun saveShared(service: uniffi.noscat.SharedService, old: String?, done: (String?) -> Unit) {
         val c = client ?: return done("Connect first")
         Thread {
-            val err = runCatching { c.setSharedService(service) }.exceptionOrNull()
+            var err = runCatching { c.setSharedService(service) }.exceptionOrNull()?.let { scrub(it.message ?: "Could not save it") }
             if (err == null && old != null && old != service.name) {
-                runCatching { c.removeSharedService(old) }
+                runCatching { c.removeSharedService(old) }.exceptionOrNull()?.let {
+                    err = "Saved as ${service.name}, but $old could not be forgotten: ${scrub(it.message ?: "")}"
+                }
             }
             val rows = sharedRows(c)
             main.post {
                 shared.clear()
                 shared.addAll(rows)
-                done(err?.let { it.message ?: "Could not save it" })
+                done(err)
             }
         }.start()
     }
@@ -1123,11 +1125,12 @@ object ClientHolder {
     fun removeShared(name: String) {
         val c = client ?: return
         Thread {
-            runCatching { c.removeSharedService(name) }
+            val failed = runCatching { c.removeSharedService(name) }.isFailure
             val rows = sharedRows(c)
             main.post {
                 shared.clear()
                 shared.addAll(rows)
+                if (failed) appContext?.let { toast(it, "Couldn't forget $name") }
             }
         }.start()
     }
@@ -1408,7 +1411,8 @@ object ClientHolder {
         is Event.JoinRequest -> "${event.name ?: event.peer} asks to join the mesh"
         is Event.AccessRequest -> "${event.peer} asks for ${event.group}"
         is Event.AccessResolved -> "${event.peer} ${event.group}: ${event.outcome}"
-        is Event.AccessRefused -> "${event.peer} refused for ${event.service ?: event.group}"
+        // A name, never the npub: this line reaches logcat and Diagnostics.
+        is Event.AccessRefused -> "${nameOf(event.peer)} refused for ${event.service ?: event.group}"
         is Event.TerminalWaiting -> "waiting for ${event.peer} to approve the terminal"
         is Event.TerminalOpened -> "terminal opened by ${event.peer}"
         is Event.TerminalClosed -> "terminal of ${event.peer} closed"
@@ -1518,6 +1522,11 @@ object ClientHolder {
     /** Bumped after every access change, so the screens showing rules
      * (Access, Settings' summary, the device menu) read them again. */
     var accessVersion by mutableStateOf(0)
+
+    /** Counts returns to the app (onStart): screens that show what may
+     * have changed meanwhile (which host serves a shared name, after the
+     * browser opened it) read it again then, rather than polling. */
+    var resumes by mutableStateOf(0)
 
     private fun accessChanged(ok: Boolean): Boolean {
         onMain { accessVersion++ }
