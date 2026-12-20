@@ -1649,7 +1649,7 @@ private fun NetworkCard() {
     val typed = field.split(',', ' ').map { it.trim() }.filter { it.isNotEmpty() }
     val s = status ?: return
     val stun = stunText(s, set = !loaded.isNullOrEmpty())
-    if (s.builtIn && oldRelaysText(s) == null && stun == null) return
+    if (s.builtIn && fallbackText(s) == null && stun == null) return
     SettingsCard("Network") {
         RelayRows(s, divided = stun != null, scope) { version++ }
         if (stun != null) Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -44,7 +44,7 @@ Once in the mesh, the phone approves join requests too: a device that scans this
 
 For devices on different networks, the mesh needs one member reachable from the internet, such as a server or a computer at home; on one Wi-Fi network, devices find each other directly. A phone is never that member.
 
-Since 0.11.0 the mesh's devices are its relays, so it needs no other server and there is nothing to set up. A mesh made before 0.11.0 switches by itself once every device is updated and a reachable one is confirmed; until then Settings > Network says which devices it waits for. Keep your own noscat-relay running until **Old relays** there says it is no longer needed. From then on the old relays are asked only when no other device answers, and the same row stops using them for good.
+Since 0.11.0 the mesh's devices are its relays, so it needs no other server and there is nothing to set up. A mesh made before 0.11.0 switches by itself once every device is updated and a reachable one is confirmed; until then Settings > Network says which devices it waits for. Keep your own noscat-relay running until then. After the switch it shows there as a **Fallback relay**, asked only when none of your devices answers, and **Remove** stops using it for good.
 
 **Disconnect** (the logo's sheet or Settings) takes the phone offline but keeps
 it in the mesh, even across restarts; **Reconnect** brings it back as the same

@@ -26,14 +26,16 @@ class RelaysTest {
 
     @Test
     fun afterTheSwitchOnlyWhatIsLeftOverShows() {
-        assertEquals(null, oldRelaysText(old))
+        assertEquals(null, fallbackText(old))
         assertTrue(stunText(old, set = false) != null)
         val switched = old.copy(builtIn = true, waitingFor = emptyList())
-        assertTrue(oldRelaysText(switched)!!.startsWith("No longer needed"))
-        assertTrue(oldRelaysText(switched.copy(lastResort = true))!!.startsWith("No other device"))
+        assertEquals("Fallback relay", fallbackText(switched.copy(outside = listOf("wss://r")))!!.first)
+        assertTrue(fallbackText(switched.copy(outside = listOf("wss://r")))!!.second.startsWith("Your devices don't need it"))
+        assertEquals("Fallback relays", fallbackText(switched.copy(outside = listOf("wss://r", "wss://q")))!!.first)
+        assertTrue(fallbackText(switched.copy(lastResort = true))!!.second.startsWith("None of your devices"))
         assertTrue(stunText(switched, set = true) != null)
         val clean = switched.copy(outside = emptyList())
-        assertEquals(null, oldRelaysText(clean))
+        assertEquals(null, fallbackText(clean))
         assertEquals(null, stunText(clean, set = false))
     }
 }

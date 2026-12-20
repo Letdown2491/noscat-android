@@ -45,12 +45,19 @@ fun relayText(s: RelayStatus, members: Int, name: (String) -> String): Pair<Stri
     }
 }
 
-/** The Old relays row: only after the switch, and only while the mesh still
- * has some. A mesh without has nothing to say about relays. */
-fun oldRelaysText(s: RelayStatus): String? = when {
-    !s.builtIn || s.outside.isEmpty() -> null
-    s.lastResort -> "No other device answers, so this phone is asking them."
-    else -> "No longer needed: your devices do this themselves now. Asked only when no other device answers."
+/** The Fallback relay row, title and text: only after the switch, and only
+ * while the mesh still lists relays from before. A mesh without has nothing
+ * to say about relays. */
+fun fallbackText(s: RelayStatus): Pair<String, String>? {
+    if (!s.builtIn || s.outside.isEmpty()) return null
+    val one = s.outside.size == 1
+    val text = when {
+        s.lastResort && one -> "None of your devices answers right now, so this phone is asking it."
+        s.lastResort -> "None of your devices answers right now, so this phone is asking them."
+        one -> "Your devices don't need it anymore. It's asked only if none of them answers."
+        else -> "Your devices don't need these anymore. They're asked only if none of your devices answers."
+    }
+    return Pair(if (one) "Fallback relay" else "Fallback relays", text)
 }
 
 /** The STUN servers row. After the switch the devices ask each other, so it
@@ -66,7 +73,7 @@ fun stunText(s: RelayStatus, set: Boolean): String? = when {
 }
 
 /** The relay rows of Settings > Network; [divided] when something follows.
- * [scope] outlives these rows, which go once the old relays do.
+ * [scope] outlives these rows, which go once the fallback relays do.
  * [onChanged]: read the status again. */
 @Composable
 fun RelayRows(s: RelayStatus, divided: Boolean, scope: CoroutineScope, onChanged: () -> Unit) {
@@ -79,20 +86,20 @@ fun RelayRows(s: RelayStatus, divided: Boolean, scope: CoroutineScope, onChanged
         }
         if (divided) CardDivider()
     }
-    oldRelaysText(s)?.let {
-        SettingRow("Old relays", it) {
-            OutlinedButton(onClick = { asking = true }) { Text("Stop") }
+    fallbackText(s)?.let { (title, what) ->
+        SettingRow(title, what) {
+            OutlinedButton(onClick = { asking = true }) { Text("Remove") }
         }
         if (divided) CardDivider()
     }
     if (asking) {
         AlertDialog(
             onDismissRequest = { asking = false },
-            title = { Text("Stop using the old relays?") },
+            title = { Text("Remove the fallback relay?") },
             text = {
                 Text(
-                    "Your devices no longer need them. They only help a device that lost touch with all " +
-                        "the others find them again. This applies to every device in the mesh.",
+                    "Your devices don't need it. It only helps a device that lost touch with all the " +
+                        "others find them again. This applies to every device in the mesh.",
                 )
             },
             confirmButton = {
@@ -102,11 +109,11 @@ fun RelayRows(s: RelayStatus, divided: Boolean, scope: CoroutineScope, onChanged
                         val failed = withContext(Dispatchers.IO) { ClientHolder.dropLastResort() }
                         toast(
                             context,
-                            if (failed == null) "The old relays are no longer used." else "Couldn't change it: ${ClientHolder.scrub(failed)}",
+                            if (failed == null) "The fallback relay is removed." else "Couldn't remove it: ${ClientHolder.scrub(failed)}",
                         )
                         onChanged()
                     }
-                }) { Text("Stop using them") }
+                }) { Text("Remove") }
             },
             dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } },
         )

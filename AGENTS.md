@@ -157,7 +157,7 @@ layer stays native Kotlin instead of a cross-platform framework.
 - The inbox is the external files dir from Android 10, and
   `filesDir/inbox` before (where the external dir is readable by apps
   with the storage permission) or without external storage.
-- `app/.../Relays.kt` (0.11.0): what Settings > Network shows: which devices the mesh waits for before the switch, and after it only old relays and STUN servers that are left over, with a way to drop them. With neither, the card is hidden. The switch happens by itself and shows no message (a decision, not an omission).
+- `app/.../Relays.kt` (0.11.0): what Settings > Network shows: which devices the mesh waits for before the switch, and after it only fallback relays and STUN servers that are left over, with a way to drop them. With neither, the card is hidden. The switch happens by itself and shows no message (a decision, not an omission).
 - `scripts/build-native.sh`: cross-compiles the `noscat-ffi` crate
   for arm64, strips the .so into `app/src/main/jniLibs/`, and regenerates the
   Kotlin bindings. `local` builds the `~/Documents/noscat` checkout (with `~/Documents/noscat-relay` beside it until noscat-relay 0.5.0 is on crates.io).
