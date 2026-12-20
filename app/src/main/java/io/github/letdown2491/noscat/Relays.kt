@@ -12,9 +12,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -66,11 +66,11 @@ fun stunText(s: RelayStatus, set: Boolean): String? = when {
 }
 
 /** The relay rows of Settings > Network; [divided] when something follows.
+ * [scope] outlives these rows, which go once the old relays do.
  * [onChanged]: read the status again. */
 @Composable
-fun RelayRows(s: RelayStatus, divided: Boolean, onChanged: () -> Unit) {
+fun RelayRows(s: RelayStatus, divided: Boolean, scope: CoroutineScope, onChanged: () -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var asking by remember { mutableStateOf(false) }
     if (!s.builtIn) {
         val (value, what) = relayText(s, (ClientHolder.roster?.size ?: 0) + 1, ClientHolder::nameOf)

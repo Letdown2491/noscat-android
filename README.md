@@ -50,7 +50,7 @@ Since 0.11.0 the mesh's devices are its relays, so it needs no other server and 
 it in the mesh, even across restarts; **Reconnect** brings it back as the same
 device. **Forget mesh** (Settings) asks the other members to remove the phone,
 then deletes its identity and mesh data (received files stay); to come back,
-join again as a new device. If no other device can be reached, nothing is deleted and the button becomes **Forget anyway**: the others then list the phone until you remove it on one of them.
+join again as a new device. If no other device can be reached, nothing is deleted, and Settings also offers **Forget anyway**: the others then list the phone until you remove it on one of them.
 
 ## Devices and chat
 

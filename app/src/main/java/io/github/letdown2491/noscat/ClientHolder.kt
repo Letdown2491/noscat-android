@@ -1333,8 +1333,7 @@ object ClientHolder {
 
     /**
      * Forget the mesh: leave it (the other members remove this phone; with
-     * none online in 30 seconds it forgets locally and the next member to
-     * come online completes the removal), then delete the device dir and
+     * built-in relays it fails when none can be reached), then delete the device dir and
      * the cached roster, so joining again starts as a new device. Received
      * files stay. Blocking. Returns null on success, or why leaving failed
      * (then nothing is deleted). With `anyway` it deletes without leaving,

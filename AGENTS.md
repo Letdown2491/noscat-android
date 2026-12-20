@@ -97,10 +97,9 @@ layer stays native Kotlin instead of a cross-platform framework.
   phone a member: `ClientHolder.disconnect` closes the client and sets the
   `disconnected` pref, so it stays offline across restarts until
   Reconnect. Forget mesh (Settings) is `ClientHolder.forget`:
-  `meshLeave` (30 s; with no member online it forgets locally and the next
-  member online completes the removal), then it deletes `filesDir/device`
+  `meshLeave` (30 s; with built-in relays it fails when no other member can be reached), then it deletes `filesDir/device`
   and `members.json` and drops to the join flow. If leaving fails, nothing
-  is deleted and the button becomes Forget anyway, which deletes without leaving (`anyway`). Clients are stopped with `close()`, never left to the
+  is deleted and Settings also offers Forget anyway, which deletes without leaving (`anyway`). Clients are stopped with `close()`, never left to the
   garbage collector: a collected-later client still holds the directory.
   `ClientHolder.kt` owns the running client and exposes client lifetime,
   roster cache, chat history, unread counts, forwards, and transfer state

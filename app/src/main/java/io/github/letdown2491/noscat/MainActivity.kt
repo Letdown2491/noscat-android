@@ -1411,6 +1411,8 @@ private fun SettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var confirmForget by remember { mutableStateOf(false) }
+    // After a failed try: the other devices may be gone for good.
+    var anyway by remember { mutableStateOf(false) }
     var forgetting by remember { mutableStateOf(false) }
     var forgetError by remember { mutableStateOf<String?>(null) }
 
@@ -1549,7 +1551,7 @@ private fun SettingsScreen(
             // Forget: leave for good. Works while disconnected too.
             SettingRow("Forget mesh", "Leave the mesh and delete this phone's identity and mesh data.") {
                 Button(
-                    onClick = { confirmForget = true },
+                    onClick = { anyway = false; confirmForget = true },
                     enabled = !forgetting,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.errorContainer,
@@ -1561,7 +1563,7 @@ private fun SettingsScreen(
                         Spacer(Modifier.width(8.dp))
                         Text("Leaving")
                     } else {
-                        Text(if (forgetError == null) "Forget" else "Forget anyway")
+                        Text("Forget")
                     }
                 }
             }
@@ -1570,16 +1572,18 @@ private fun SettingsScreen(
                     "Could not leave the mesh ($it). Nothing was deleted. Try again when another device is online, or forget it anyway.",
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp),
                 )
+                TextButton(
+                    onClick = { anyway = true; confirmForget = true },
+                    modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
+                ) { Text("Forget anyway", color = MaterialTheme.colorScheme.error) }
             }
         }
         Spacer(Modifier.height(16.dp))
     }
 
     if (confirmForget) {
-        // After a failed try: the other devices may be gone for good.
-        val anyway = forgetError != null
         AlertDialog(
             onDismissRequest = { confirmForget = false },
             title = { Text(if (anyway) "Forget without telling the others?" else "Forget this mesh?") },
@@ -1610,7 +1614,7 @@ private fun SettingsScreen(
                 ) { Text("Forget mesh") }
             },
             dismissButton = {
-                TextButton(onClick = { confirmForget = false; forgetError = null }) { Text("Cancel") }
+                TextButton(onClick = { confirmForget = false }) { Text("Cancel") }
             },
         )
     }
@@ -1647,7 +1651,7 @@ private fun NetworkCard() {
     val stun = stunText(s, set = !loaded.isNullOrEmpty())
     if (s.builtIn && oldRelaysText(s) == null && stun == null) return
     SettingsCard("Network") {
-        RelayRows(s, divided = stun != null) { version++ }
+        RelayRows(s, divided = stun != null, scope) { version++ }
         if (stun != null) Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("STUN servers", style = MaterialTheme.typography.titleSmall)
             Row(verticalAlignment = Alignment.CenterVertically) {
