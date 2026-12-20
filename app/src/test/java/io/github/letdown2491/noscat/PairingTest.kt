@@ -9,8 +9,8 @@ class PairingTest {
     private val npub = "npub180cvv07tjdrrgpa0j7j7tmnyl2yr6yr7l8j4s3evf6u64th6gkwsyjh6w6"
 
     @Test
-    fun roundTrip() {
-        assertEquals(npub, Pairing.parse(Pairing.encode(npub)))
+    fun codeAccepted() {
+        assertEquals(npub, Pairing.parse("noscat:$npub"))
     }
 
     @Test
@@ -38,10 +38,5 @@ class PairingTest {
         assertEquals(npub, Pairing.parse("  noscat:$npub?relay=wss%3A%2F%2Fr.example\n"))
         assertEquals(npub, Pairing.parse(npub.uppercase()))
         assertNull(Pairing.parse("my code is $npub"))
-    }
-
-    @Test
-    fun uriIsTinyEnoughForAnyQr() {
-        assert(Pairing.encode(npub).length < 128)
     }
 }

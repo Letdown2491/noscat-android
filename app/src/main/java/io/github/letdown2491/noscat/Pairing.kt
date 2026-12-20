@@ -7,19 +7,15 @@ import com.google.zxing.qrcode.QRCodeWriter
 
 /**
  * Pairing payload exchange, per docs/nip-noscat.md "Pairing QR codes" in the
- * noscat repo: the QR encodes `noscat:<npub>`, plus `?relay=` hints for a
- * private mesh (kept whole and handed to meshJoin). Other relays,
- * mesh, and endpoints come from the scanner's own config plus the peer's
- * published advert, never from the QR.
+ * noscat repo: the QR encodes `noscat:<npub>`, plus `?relay=` hints that say
+ * where the mesh is: its devices and their addresses, or its relays. The code
+ * is kept whole and handed to meshJoin; here only the npub is read.
  */
 object Pairing {
     const val SCHEME = "noscat:"
 
     // bech32 data charset (NIP-19); note '1' and 'b' are not in it.
     private const val BECH32_DATA = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
-
-    /** The payload to put in a QR code for this device's npub. */
-    fun encode(npub: String): String = SCHEME + npub.lowercase()
 
     /**
      * Extract the peer npub from anything a scanner or user hands over: a

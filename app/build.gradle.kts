@@ -2,23 +2,26 @@ import java.util.Properties
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
 android {
     namespace = "io.github.letdown2491.noscat"
-    compileSdk = 35
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = "io.github.letdown2491.noscat"
         minSdk = 26
-        targetSdk = 35
+        // Not 37 yet: an app that targets Android 17 needs the user's
+        // permission to reach devices on the home network.
+        targetSdk = 36
         // versionName shares noscat's major.minor (0.7 runs noscat 0.7);
         // the patch counts app-only releases. versionCode goes up with
         // every release.
-        versionCode = 14
-        versionName = "0.10.0"
+        versionCode = 15
+        versionName = "0.11.0"
         // noscat-ffi is built for arm64 only, so leave out the other ABIs
         // that dependencies bring; a 32-bit phone must not install an APK
         // that crashes without libnoscat_ffi.so.
@@ -81,26 +84,26 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
 dependencies {
     // uniffi-generated Kotlin bindings are JNA-based; the @aar classifier is
     // the Android artifact (classes + native .so libs for jna).
-    implementation("net.java.dev.jna:jna:5.18.1@aar")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    implementation("net.java.dev.jna:jna:5.19.1@aar")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     // The terminal: Termux's emulator and renderer (Apache 2.0, see
     // NOTICE), driven by remote bytes; no local process.
     implementation("com.github.termux.termux-app:terminal-view:v0.118.3")
     // QR: core encodes the npub to a bitmap; embedded provides the scan activity.
-    implementation("com.google.zxing:core:3.5.4")
+    implementation("com.google.zxing:core:3.6.0")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0@aar")
 
-    val composeBom = platform("androidx.compose:compose-bom:2025.06.00")
+    val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(composeBom)
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.activity:activity-compose:1.10.1")
-    implementation("androidx.core:core-ktx:1.16.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    implementation("androidx.activity:activity-compose:1.13.1")
+    implementation("androidx.core:core-ktx:1.20.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
-    testImplementation(kotlin("test"))
+    testImplementation("org.jetbrains.kotlin:kotlin-test-junit:2.5.0")
     testImplementation("junit:junit:4.13.2")
     // The real org.json for unit tests (android.jar's is a stub).
-    testImplementation("org.json:json:20250517")
+    testImplementation("org.json:json:20261213")
 }

@@ -19,7 +19,7 @@ class RosterTest {
         connected: Boolean = false,
     ) = MeshMember(
         npub = npub, name = name, lastSeenSecs = lastSeen, online = lastSeen != null, admin = admin,
-        thisDevice = false, reachable = reachable, control = control, connected = connected,
+        thisDevice = false, reachable = reachable, reached = false, control = control, connected = connected,
         state = MemberState.ACTIVE, services = emptyList(),
     )
 

@@ -18,7 +18,7 @@ account. From your phone you can:
   <img src="docs/services.png" width="200" alt="Services before any device offers one: the other devices' services show here, ready to open or forward">
 </p>
 
-Version 0.10.0 runs Noscat 0.10.0.
+Version 0.11.0 runs Noscat 0.11.0.
 
 ## Install
 
@@ -37,27 +37,14 @@ The app cannot create a mesh yet; a device running the Noscat CLI does that
 
 1. On a device in the mesh, show its pairing code: **Invite a device** in the
    apps, or `noscat mesh qr` on a computer (`noscat up` prints it too).
-2. In the app, tap **Scan pairing code** (or paste the code). The phone
-   sends that device a join request and waits up to three minutes.
-3. Approve the request on that device: Approve on the apps' Devices tab; on a
-   CLI running `noscat up` in a terminal, type the `invite npub1...` line it
-   prints; on a CLI running as a service, run `noscat mesh requests` and
-   answer y. The phone joins and shows the device list.
+2. In the app, tap **Scan pairing code** (or paste the whole code). The phone asks that device to let it in, shows a short code such as `QQG6-HG29`, and waits up to three minutes.
+3. On that device, check that the request shows the same short code, then approve it: Approve on the apps' Devices tab; on a CLI running `noscat up` in a terminal, type the `invite npub1...` line it prints; on a CLI running as a service, run `noscat mesh requests` and answer y. The phone joins and shows the device list.
 
-Once in the mesh, the phone approves join requests too: a device that scans
-this phone's code (tap the logo at the top right, then **Invite a device**)
-shows up on the Devices tab with Approve and Decline. Check the short device
-ID against the joining device's screen before approving.
+Once in the mesh, the phone approves join requests too: a device that scans this phone's code (tap the logo at the top right, then **Invite a device**) shows up on the Devices tab with Approve and Decline. Approve it only if both screens show the same short code.
 
-In a private mesh (`noscat mesh private`, on a members-only relay such as
-noscat-relay) the member's QR also names the mesh's relay, and the phone
-joins through it alone: nothing of it, not even its key package, reaches the
-public relays. Pasting works too with the whole code from
-`noscat mesh qr`. The phone's own Invite code names the relays too, so a
-phone can invite into a private mesh as well.
+For devices on different networks, the mesh needs one member reachable from the internet, such as a server or a computer at home; on one Wi-Fi network, devices find each other directly. A phone is never that member.
 
-Every mesh needs one member reachable from the internet; on one Wi-Fi network,
-devices find each other directly.
+Since 0.11.0 the mesh's devices are its relays, so it needs no other server, and Settings says "Built in" under Relays. A mesh made before 0.11.0 switches by itself once every device is updated and a reachable one is confirmed; until then Settings says which devices it waits for. Keep your own noscat-relay running until it says "Built in". After that the old relays are asked only when no other device answers, and **Old relays** stops using them for good.
 
 **Disconnect** (the logo's sheet or Settings) takes the phone offline but keeps
 it in the mesh, even across restarts; **Reconnect** brings it back as the same
@@ -110,9 +97,7 @@ bring it back); a row of keys adds Esc, Ctrl, Alt, Tab, arrows, Home, End
 and Paste; drag to scroll back. Back ends the session. If a device refused,
 its Terminal button greys out. The phone itself hosts no terminal.
 
-Settings > **Network** lists the mesh's STUN servers (`ip:port`, comma
-separated), from which its devices learn their public address; a change is
-shared with every member and used from each device's next start.
+Settings > **Network** lists the mesh's own STUN servers (`ip:port`, comma separated), which tell devices their public address. Reachable devices do that by themselves, so the list is usually empty. A change is shared with every member.
 
 **Access** (open it from Settings, or from a device's menu on Devices) decides which devices may send files, messages and clipboard text to this phone. **Devices** lists them; choose one to allow or block its sending, or **Block** it, which refuses everything from it without removing it from the mesh and keeps its rules for when you unblock it. **Defaults** sets the rule for devices without their own, and names the devices a change affects before making it. A device's menu also has **Block**, after a confirmation. The rules stay on the phone.
 
@@ -126,8 +111,7 @@ internet; **grey**, offline.
 ## Building
 
 Native Kotlin (Compose) over a Rust UniFFI bridge: the `noscat-ffi` crate
-from crates.io, with Noscat's patched `nvpn-fips-core` from its `v0.10.0`
-tag. The protocol lives in the Noscat workspace, so there is no protocol
+from crates.io. The protocol lives in the Noscat workspace, so there is no protocol
 code here. Roadmap and agent guidance are in [AGENTS.md](AGENTS.md).
 
 Two steps: the native bridge, then the app.
@@ -137,7 +121,7 @@ Two steps: the native bridge, then the app.
    `app/src/main/jniLibs/`, and regenerates the Kotlin bindings):
 
    ```
-   ./scripts/build-native.sh            # the published noscat-ffi (default 0.10.0)
+   ./scripts/build-native.sh            # the published noscat-ffi (default 0.11.0)
    ./scripts/build-native.sh local      # or unreleased changes in ~/Documents/noscat
    ```
 

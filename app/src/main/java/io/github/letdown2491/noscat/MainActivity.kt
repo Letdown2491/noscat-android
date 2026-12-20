@@ -86,6 +86,7 @@ import uniffi.noscat.ServiceKind
 import uniffi.noscat.generateIdentity
 import uniffi.noscat.meshJoin
 import uniffi.noscat.meshPrepare
+import uniffi.noscat.pairingCode
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -484,6 +485,14 @@ private fun JoinScreen(onJoined: (String) -> Unit) {
     var failure by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableStateOf(0) }
     var deviceNpub by remember { mutableStateOf<String?>(null) }
+    // The code both screens show for this request. Slow on purpose, so it
+    // is worked out away from the screen.
+    val code by produceState<String?>(null, deviceNpub, ownerNpub) {
+        val me = deviceNpub
+        val owner = ownerNpub
+        value = if (me == null || owner == null) null
+        else withContext(Dispatchers.Default) { runCatching { pairingCode(me, owner) }.getOrNull() }
+    }
 
     val qrScanner = rememberLauncherForActivityResult(ScanContract()) { result ->
         result.contents?.let { raw -> Pairing.parse(raw)?.let { raw.trim() to it } }?.let { (raw, np) ->
@@ -670,7 +679,7 @@ private fun JoinScreen(onJoined: (String) -> Unit) {
             deviceNpub?.let { npub ->
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Check that the request shows this ID",
+                    "Check that the request shows this code",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -679,10 +688,19 @@ private fun JoinScreen(onJoined: (String) -> Unit) {
                     shape = RoundedCornerShape(12.dp),
                 ) {
                     Text(
-                        shortId(npub),
-                        style = MaterialTheme.typography.titleMedium,
+                        code ?: "---- ----",
+                        style = MaterialTheme.typography.headlineMedium,
                         fontFamily = FontFamily.Monospace,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    )
+                }
+                // A code that names devices comes from one with a relay of
+                // its own, so never from an older Noscat.
+                if (ownerTarget?.contains(".noscat") != true) {
+                    Text(
+                        "A device with an older Noscat shows this ID instead: ${shortId(npub)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -717,8 +735,8 @@ private fun DevicesScreen(onOpenChat: (String) -> Unit, onInvite: () -> Unit, on
     ) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
             // Join requests on top: a device that scanned this phone's code
-            // asks to join. Its name is its own claim, so the short ID is
-            // shown to compare with the joining device's screen.
+            // asks to join. It has no name yet, or only its own claim, so the code
+            // is shown to compare with the joining device's screen.
             items(ClientHolder.joinRequests.toList(), key = { "req-${it.npub}" }) { r ->
                 JoinRequestCard(r)
             }
@@ -814,10 +832,20 @@ private fun JoinRequestCard(r: ClientHolder.JoinReq) {
                 )
             }
             Text(
-                "Approve only a device you are setting up, and check that its screen shows this ID:",
+                "Approve only a device you are setting up, and only if its screen shows this code:",
                 style = MaterialTheme.typography.bodyMedium,
             )
-            Text(shortId(r.npub), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyLarge)
+            Text(r.code, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.headlineSmall)
+            // An older Noscat cannot join a mesh whose devices are its relays.
+            val old by produceState(false, r.npub) {
+                value = withContext(Dispatchers.IO) { ClientHolder.relayStatus()?.builtIn == false }
+            }
+            if (old) {
+                Text(
+                    "An older Noscat shows its device ID instead: ${shortId(r.npub)}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = { ClientHolder.declineJoin(r.npub) }) { Text("Decline") }
                 Spacer(Modifier.width(8.dp))
@@ -1582,14 +1610,16 @@ private fun SettingsScreen(
     }
 }
 
-/** The mesh's STUN servers, as on the desktop's Settings > Network: shared
- * by every member, used from each device's next start. */
+/** The mesh's relays and STUN servers, as on the desktop's Settings >
+ * Network. */
 @Composable
 private fun NetworkCard() {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var version by remember { mutableStateOf(0) }
+    var builtIn by remember { mutableStateOf(false) }
     val loaded by produceState<List<String>?>(null, version, ClientHolder.client) {
+        builtIn = withContext(Dispatchers.IO) { ClientHolder.relayStatus()?.builtIn == true }
         value = withContext(Dispatchers.IO) { ClientHolder.meshStun() }
     }
     var field by remember { mutableStateOf("") }
@@ -1602,6 +1632,7 @@ private fun NetworkCard() {
     }
     val typed = field.split(',', ' ').map { it.trim() }.filter { it.isNotEmpty() }
     SettingsCard("Network") {
+        RelayRows()
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("STUN servers", style = MaterialTheme.typography.titleSmall)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1621,7 +1652,7 @@ private fun NetworkCard() {
                         scope.launch {
                             val failed = withContext(Dispatchers.IO) { ClientHolder.setMeshStun(typed) }
                             if (failed == null) {
-                                toast(context, "STUN servers saved. Devices use them from their next start.")
+                                toast(context, "STUN servers saved.")
                                 version++
                             } else {
                                 error = failed
@@ -1632,7 +1663,9 @@ private fun NetworkCard() {
             }
             Text(
                 error ?: "How the mesh's devices learn their public address, as ip:port, separated by commas. " +
-                    "Shared with every member. Empty: public servers, or none on a private mesh.",
+                    "Shared with every member. " +
+                    if (builtIn) "You can leave it empty: they ask the devices the internet can reach."
+                    else "Empty: public servers, or none in a private mesh.",
                 style = MaterialTheme.typography.bodySmall,
                 color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )

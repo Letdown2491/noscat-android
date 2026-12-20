@@ -3,6 +3,7 @@ package io.github.letdown2491.noscat
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -27,6 +28,7 @@ import uniffi.noscat.EventListener
 import uniffi.noscat.ForwardInfo
 import uniffi.noscat.MeshService
 import uniffi.noscat.NoscatClient
+import uniffi.noscat.RelayStatus
 import uniffi.noscat.generateIdentity
 import java.io.File
 
@@ -150,6 +152,8 @@ object ClientHolder {
     fun cacheRoster(list: List<MeshMember>) {
         roster = list
         rosterAgeBase = System.currentTimeMillis()
+        // Let in by another device: nothing left to approve here.
+        joinRequests.filter { r -> !r.approving && list.any { it.npub == r.npub } }.forEach { declineJoin(it.npub) }
         runCatching {
             val arr = JSONArray()
             list.forEach { m ->
@@ -192,6 +196,8 @@ object ClientHolder {
                 admin = m.optBoolean("admin", true),
                 thisDevice = m.optBoolean("thisDevice", false),
                 reachable = m.optBoolean("reachable", false),
+                // Live state, never saved.
+                reached = false,
                 control = m.optBoolean("control", false),
                 // Live state, never saved: the running client says.
                 connected = false,
@@ -344,7 +350,21 @@ object ClientHolder {
     @Volatile var inForeground = false
 
     /** A device asking to join (it scanned this phone's QR). */
-    data class JoinReq(val npub: String, val name: String?, val approving: Boolean = false)
+    data class JoinReq(
+        val npub: String,
+        val name: String?,
+        val code: String,
+        val approving: Boolean = false,
+        val asked: Long = SystemClock.elapsedRealtime(),
+    )
+
+    /** Forget requests nobody answered in 15 minutes: the device that asked
+     * gave up by then. Main thread. */
+    private fun dropOldJoinRequests() {
+        val now = SystemClock.elapsedRealtime()
+        joinRequests.filter { !it.approving && now - it.asked >= JOIN_REQUEST_MS }.forEach { declineJoin(it.npub) }
+        if (joinRequests.isNotEmpty()) main.postDelayed(::dropOldJoinRequests, 60_000)
+    }
 
     /** Join requests waiting for Approve or Decline. Main thread. */
     val joinRequests = mutableStateListOf<JoinReq>()
@@ -455,6 +475,9 @@ object ClientHolder {
     val shared = mutableStateListOf<SharedRow>()
 
     private const val JOIN_REQUESTS_MAX = 16
+
+    /** How long a device that asks to join is shown; it asks again while it waits. */
+    private const val JOIN_REQUEST_MS = 15 * 60_000L
 
     /** Peers a clipboard share is in flight to (main thread only);
      * ChatDelivered for one of these completes a share (and toasts)
@@ -962,12 +985,15 @@ object ClientHolder {
                 if (roster?.any { it.npub == event.peer } != true) {
                     val i = joinRequests.indexOfFirst { it.npub == event.peer }
                     if (i >= 0) {
-                        joinRequests[i] = joinRequests[i].copy(name = event.name)
+                        joinRequests[i] = joinRequests[i].copy(
+                            name = event.name, code = event.code, asked = SystemClock.elapsedRealtime(),
+                        )
                     } else {
                         // Anyone who knows this phone's ID can ask: keep
                         // the newest few.
                         if (joinRequests.size >= JOIN_REQUESTS_MAX) joinRequests.removeAt(0)
-                        joinRequests.add(JoinReq(event.peer, event.name))
+                        joinRequests.add(JoinReq(event.peer, event.name, event.code))
+                        if (joinRequests.size == 1) main.postDelayed(::dropOldJoinRequests, 60_000)
                     }
                 }
             }
@@ -1548,6 +1574,18 @@ object ClientHolder {
 
     fun setBlocked(npub: String, blocked: Boolean): Boolean =
         accessChanged(runCatching { client?.setBlocked(npub, blocked) != null }.getOrDefault(false))
+
+    // ---- the mesh's relays (0.11.0; blocking: Dispatchers.IO) -----------------
+
+    /** Null when no client runs. */
+    fun relayStatus(): RelayStatus? = runCatching { client?.relayStatus() }.getOrNull()
+
+    /** Forget the relays the mesh had before its devices took over; null
+     * on success, else what went wrong. */
+    fun dropLastResort(): String? {
+        val c = client ?: return "This phone isn't connected."
+        return runCatching { c.setMeshRelays(emptyList()) }.exceptionOrNull()?.let { it.message ?: it.toString() }
+    }
 
     // ---- the mesh's STUN servers (blocking: Dispatchers.IO) ------------------
 

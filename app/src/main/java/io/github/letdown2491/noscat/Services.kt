@@ -39,6 +39,7 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.TextSnippet
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Devices
@@ -332,7 +333,7 @@ internal fun SharedRowItem(r: ClientHolder.SharedRow, onEdit: () -> Unit) {
                         } catch (_: ActivityNotFoundException) {
                             toast(context, "No browser to open it in")
                         }
-                    }) { Icon(Icons.Outlined.OpenInNew, contentDescription = "Open ${r.service.name} in the browser") }
+                    }) { Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Open ${r.service.name} in the browser") }
                 }
                 IconButton(onClick = onEdit) {
                     Icon(Icons.Outlined.Edit, contentDescription = "Change the devices that serve ${r.service.name}")
@@ -483,7 +484,7 @@ internal fun ServiceRow(m: MeshService, onForward: () -> Unit) {
                                 toast(context, "No browser to open it in")
                             }
                         },
-                    ) { Icon(Icons.Outlined.OpenInNew, contentDescription = "Open ${m.service.name} in the browser") }
+                    ) { Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Open ${m.service.name} in the browser") }
                 } else if (!web) {
                     IconButton(enabled = ClientHolder.nodeUp, onClick = onForward) {
                         Icon(Icons.Outlined.SwapHoriz, contentDescription = "Forward a port here to ${m.service.name}")

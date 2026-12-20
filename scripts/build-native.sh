@@ -7,7 +7,7 @@
 # mounted into the container because the host has no Rust toolchain.
 #
 # Usage:
-#   scripts/build-native.sh [version]   # build the published crate; default 0.10.0
+#   scripts/build-native.sh [version]   # build the published crate; default 0.11.0
 #   scripts/build-native.sh local       # build from a noscat checkout
 #                                       # (NOSCAT_DIR overrides, default ~/Documents/noscat)
 #   PROFILE=release scripts/build-native.sh ...   # optimized (LTO), for release APKs
@@ -43,6 +43,7 @@ if [ "${1:-}" = "local" ]; then
   podman run --rm \
     $(eval echo $COMMON_ENV) \
     -v "$NOSCAT_DIR:/noscat:z" \
+    -v "$NOSCAT_DIR/../noscat-relay:/noscat-relay:z" \
     -v "$PWD/app/src/main:/out:Z" \
     -w /noscat localhost/noscat-dev \
     sh -c "set -eu
@@ -60,15 +61,14 @@ if [ "${1:-}" = "local" ]; then
   exit 0
 fi
 
-NFFI_VERSION="${1:-0.10.0}"
+NFFI_VERSION="${1:-0.11.0}"
 
-# From 0.8.0, noscat ships a patched nvpn-fips-core (third_party/ in noscat,
-# until FIPS releases the fixes); the published noscat-ffi names the
-# crates.io one, so patch it to noscat's copy at the same tag.
+# noscat-ffi 0.8 to 0.10 names the FIPS crate without noscat's fixes, so
+# patch it to noscat's copy at the same tag. Later ones name
+# noscat-fips-core, which has them.
 FIPS_PATCH=""
 case "$NFFI_VERSION" in
-  0.[0-7].*) ;;
-  *) FIPS_PATCH="\\n[patch.crates-io]\\nnvpn-fips-core = { git = \\\"https://github.com/Letdown2491/noscat\\\", tag = \\\"v${NFFI_VERSION}\\\" }\\n" ;;
+  0.8.*|0.9.*|0.10.*) FIPS_PATCH="\\n[patch.crates-io]\\nnvpn-fips-core = { git = \\\"https://github.com/Letdown2491/noscat\\\", tag = \\\"v${NFFI_VERSION}\\\" }\\n" ;;
 esac
 
 podman run --rm \

@@ -48,6 +48,8 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.getValue
@@ -437,7 +439,7 @@ fun MeshSheet(
                 }
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            SheetItem(Icons.Outlined.PersonAdd, "Invite a device", enabled = ClientHolder.myNpub != null, onClick = onInvite)
+            SheetItem(Icons.Outlined.PersonAdd, "Invite a device", enabled = ClientHolder.client != null, onClick = onInvite)
             SheetItem(Icons.Outlined.Settings, "Settings", onClick = onSettings)
             if (ClientHolder.offline) {
                 SheetItem(Icons.Outlined.PowerSettingsNew, "Reconnect", onClick = onReconnect)
@@ -467,14 +469,15 @@ private fun SheetItem(icon: ImageVector, label: String, enabled: Boolean = true,
 @Composable
 fun InviteDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val npub = ClientHolder.myNpub ?: return onDismiss()
-    // Read when the dialog opens, never cached: a mesh can turn private
-    // while the app runs, and its code then carries the mesh's relays
-    // (`?relay=`). pairingUri() blocks, so it runs off the main thread; the
-    // QR waits for it rather than showing a code without the relays.
-    val code by produceState<String?>(null, npub) {
-        value = withContext(Dispatchers.IO) {
-            runCatching { ClientHolder.client?.pairingUri() }.getOrNull() ?: Pairing.encode(npub)
+    // The code says where the mesh is, so it only comes from the running
+    // client (which blocks: off the main thread), and is read again while
+    // it shows: this phone's address changes with its network. Reading it
+    // also makes the request of the device that scans it come here.
+    val client = ClientHolder.client
+    val code by produceState<String?>(null, client) {
+        while (isActive) {
+            value = withContext(Dispatchers.IO) { runCatching { client?.openPairing() }.getOrNull() }
+            delay(15_000)
         }
     }
     val qr = remember(code) { code?.let { Pairing.qrBitmap(it, 720).asImageBitmap() } }
