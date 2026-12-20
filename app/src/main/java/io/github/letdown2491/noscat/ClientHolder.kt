@@ -1337,11 +1337,13 @@ object ClientHolder {
      * come online completes the removal), then delete the device dir and
      * the cached roster, so joining again starts as a new device. Received
      * files stay. Blocking. Returns null on success, or why leaving failed
-     * (then nothing is deleted).
+     * (then nothing is deleted). With `anyway` it deletes without leaving,
+     * for a mesh whose other devices are gone: those left still list this
+     * phone until one removes it.
      */
-    fun forget(context: Context): String? {
+    fun forget(context: Context, anyway: Boolean = false): String? {
         val dir = AppPrefs.meshDir(context)
-        if (dir != null && File(dir).exists()) {
+        if (!anyway && dir != null && File(dir).exists()) {
             // Runs on the app's client, or on a device started just for
             // the call when disconnected.
             val err = runCatching { meshLeave(dir, 30uL, null) }.exceptionOrNull()

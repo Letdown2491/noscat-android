@@ -11,14 +11,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.noscat.RelayStatus
@@ -28,18 +25,11 @@ private fun listed(names: List<String>): String =
     if (names.size < 2) names.joinToString() else names.dropLast(1).joinToString() + " and " + names.last()
 
 /**
- * Settings' Relays row (0.11.0): its value and what it means, in the
- * desktop's words (`relay_text` there). [members] counts this phone too;
- * [name] turns an npub into a name.
+ * Settings' Relays row while the mesh has not switched to built-in relays:
+ * its value and what it waits for, in the desktop's words (`relay_text`
+ * there). [members] counts this phone too; [name] turns an npub into a name.
  */
 fun relayText(s: RelayStatus, members: Int, name: (String) -> String): Pair<String, String> {
-    if (s.builtIn) {
-        return "Built in" to if (s.lastResort) {
-            "No other device answers. Asking the relays this mesh had before."
-        } else {
-            "Every device in this mesh is a relay, so it needs no other."
-        }
-    }
     val value = when (s.outside.size) {
         0 -> "None"
         1 -> "1 relay"
@@ -55,31 +45,45 @@ fun relayText(s: RelayStatus, members: Int, name: (String) -> String): Pair<Stri
     }
 }
 
-/** The relay rows of Settings > Network. Nothing while no client runs. */
+/** The Old relays row: only after the switch, and only while the mesh still
+ * has some. A mesh without has nothing to say about relays. */
+fun oldRelaysText(s: RelayStatus): String? = when {
+    !s.builtIn || s.outside.isEmpty() -> null
+    s.lastResort -> "No other device answers, so this phone is asking them."
+    else -> "No longer needed: your devices do this themselves now. Asked only when no other device answers."
+}
+
+/** The STUN servers row. After the switch the devices ask each other, so it
+ * shows only while servers are set, to take them out. */
+fun stunText(s: RelayStatus, set: Boolean): String? = when {
+    !s.builtIn ->
+        "How the mesh's devices learn their public address, as ip:port, separated by commas. " +
+            "Shared with every member. Empty: public servers, or none in a private mesh."
+    set ->
+        "No longer needed: your devices tell each other their public address. " +
+            "Clear the field and save to stop using these."
+    else -> null
+}
+
+/** The relay rows of Settings > Network; [divided] when something follows.
+ * [onChanged]: read the status again. */
 @Composable
-fun RelayRows() {
+fun RelayRows(s: RelayStatus, divided: Boolean, onChanged: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var version by remember { mutableStateOf(0) }
     var asking by remember { mutableStateOf(false) }
-    // Read again now and then: the mesh switches by itself.
-    val status by produceState<RelayStatus?>(null, version, ClientHolder.client) {
-        while (isActive) {
-            value = withContext(Dispatchers.IO) { ClientHolder.relayStatus() }
-            delay(15_000)
+    if (!s.builtIn) {
+        val (value, what) = relayText(s, (ClientHolder.roster?.size ?: 0) + 1, ClientHolder::nameOf)
+        SettingRow("Relays", what) {
+            Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        if (divided) CardDivider()
     }
-    val s = status ?: return
-    val (value, what) = relayText(s, (ClientHolder.roster?.size ?: 0) + 1, ClientHolder::nameOf)
-    SettingRow("Relays", what) {
-        Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-    CardDivider()
-    if (s.builtIn && s.outside.isNotEmpty()) {
-        SettingRow("Old relays", "Asked only when no other device answers.") {
+    oldRelaysText(s)?.let {
+        SettingRow("Old relays", it) {
             OutlinedButton(onClick = { asking = true }) { Text("Stop") }
         }
-        CardDivider()
+        if (divided) CardDivider()
     }
     if (asking) {
         AlertDialog(
@@ -100,7 +104,7 @@ fun RelayRows() {
                             context,
                             if (failed == null) "The old relays are no longer used." else "Couldn't change it: ${ClientHolder.scrub(failed)}",
                         )
-                        version++
+                        onChanged()
                     }
                 }) { Text("Stop using them") }
             },

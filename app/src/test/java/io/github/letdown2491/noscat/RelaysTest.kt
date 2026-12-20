@@ -22,6 +22,18 @@ class RelaysTest {
         val ready = old.copy(waitingFor = emptyList())
         assertTrue(relayText(ready, 4) { it }.second.contains("the internet can reach"))
         assertTrue(relayText(ready, 1) { it }.second.contains("more than one"))
-        assertEquals("Built in", relayText(ready.copy(builtIn = true), 4) { it }.first)
+    }
+
+    @Test
+    fun afterTheSwitchOnlyWhatIsLeftOverShows() {
+        assertEquals(null, oldRelaysText(old))
+        assertTrue(stunText(old, set = false) != null)
+        val switched = old.copy(builtIn = true, waitingFor = emptyList())
+        assertTrue(oldRelaysText(switched)!!.startsWith("No longer needed"))
+        assertTrue(oldRelaysText(switched.copy(lastResort = true))!!.startsWith("No other device"))
+        assertTrue(stunText(switched, set = true) != null)
+        val clean = switched.copy(outside = emptyList())
+        assertEquals(null, oldRelaysText(clean))
+        assertEquals(null, stunText(clean, set = false))
     }
 }

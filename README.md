@@ -44,14 +44,13 @@ Once in the mesh, the phone approves join requests too: a device that scans this
 
 For devices on different networks, the mesh needs one member reachable from the internet, such as a server or a computer at home; on one Wi-Fi network, devices find each other directly. A phone is never that member.
 
-Since 0.11.0 the mesh's devices are its relays, so it needs no other server, and Settings says "Built in" under Relays. A mesh made before 0.11.0 switches by itself once every device is updated and a reachable one is confirmed; until then Settings says which devices it waits for. Keep your own noscat-relay running until it says "Built in". After that the old relays are asked only when no other device answers, and **Old relays** stops using them for good.
+Since 0.11.0 the mesh's devices are its relays, so it needs no other server and there is nothing to set up. A mesh made before 0.11.0 switches by itself once every device is updated and a reachable one is confirmed; until then Settings > Network says which devices it waits for. Keep your own noscat-relay running until **Old relays** there says it is no longer needed. From then on the old relays are asked only when no other device answers, and the same row stops using them for good.
 
 **Disconnect** (the logo's sheet or Settings) takes the phone offline but keeps
 it in the mesh, even across restarts; **Reconnect** brings it back as the same
 device. **Forget mesh** (Settings) asks the other members to remove the phone,
 then deletes its identity and mesh data (received files stay); to come back,
-join again as a new device. If no member is online, the removal completes when
-one next comes online.
+join again as a new device. If no other device can be reached, nothing is deleted and the button becomes **Forget anyway**: the others then list the phone until you remove it on one of them.
 
 ## Devices and chat
 
@@ -97,7 +96,7 @@ bring it back); a row of keys adds Esc, Ctrl, Alt, Tab, arrows, Home, End
 and Paste; drag to scroll back. Back ends the session. If a device refused,
 its Terminal button greys out. The phone itself hosts no terminal.
 
-Settings > **Network** lists the mesh's own STUN servers (`ip:port`, comma separated), which tell devices their public address. Reachable devices do that by themselves, so the list is usually empty. A change is shared with every member.
+Settings > **Network** lists the mesh's own STUN servers (`ip:port`, comma separated), which tell devices their public address. Reachable devices do that by themselves, so a mesh on built-in relays shows the list only while it has servers set. A change is shared with every member.
 
 **Access** (open it from Settings, or from a device's menu on Devices) decides which devices may send files, messages and clipboard text to this phone. **Devices** lists them; choose one to allow or block its sending, or **Block** it, which refuses everything from it without removing it from the mesh and keeps its rules for when you unblock it. **Defaults** sets the rule for devices without their own, and names the devices a change affects before making it. A device's menu also has **Block**, after a confirmation. The rules stay on the phone.
 

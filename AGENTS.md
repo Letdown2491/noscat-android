@@ -89,7 +89,7 @@ layer stays native Kotlin instead of a cross-platform framework.
   button at the top right opens the mesh sheet (mesh name, "Connected N of
   M" counting other devices, Invite a device, Settings, Disconnect or
   Reconnect), and Settings opens as a page with a back arrow, in cards:
-  This phone, Network (the mesh's STUN servers as an editable
+  This phone, Network (only with something to act on, see `Relays.kt`; the mesh's STUN servers as an editable
   comma-separated `ip:port` field: `meshStun`/`setMeshStun`, as the
   desktop's Settings > Network), Access (a summary and Open, see `Access.kt`), Appearance, Diagnostics, Danger
   zone. Disconnect acts at once
@@ -100,7 +100,7 @@ layer stays native Kotlin instead of a cross-platform framework.
   `meshLeave` (30 s; with no member online it forgets locally and the next
   member online completes the removal), then it deletes `filesDir/device`
   and `members.json` and drops to the join flow. If leaving fails, nothing
-  is deleted. Clients are stopped with `close()`, never left to the
+  is deleted and the button becomes Forget anyway, which deletes without leaving (`anyway`). Clients are stopped with `close()`, never left to the
   garbage collector: a collected-later client still holds the directory.
   `ClientHolder.kt` owns the running client and exposes client lifetime,
   roster cache, chat history, unread counts, forwards, and transfer state
@@ -158,7 +158,7 @@ layer stays native Kotlin instead of a cross-platform framework.
 - The inbox is the external files dir from Android 10, and
   `filesDir/inbox` before (where the external dir is readable by apps
   with the storage permission) or without external storage.
-- `app/.../Relays.kt` (0.11.0): the Relays rows in Settings: "Built in", or which devices the mesh waits for, and turning the old relays off. The switch happens by itself and shows no message (a decision, not an omission).
+- `app/.../Relays.kt` (0.11.0): what Settings > Network shows: which devices the mesh waits for before the switch, and after it only old relays and STUN servers that are left over, with a way to drop them. With neither, the card is hidden. The switch happens by itself and shows no message (a decision, not an omission).
 - `scripts/build-native.sh`: cross-compiles the `noscat-ffi` crate
   for arm64, strips the .so into `app/src/main/jniLibs/`, and regenerates the
   Kotlin bindings. `local` builds the `~/Documents/noscat` checkout (with `~/Documents/noscat-relay` beside it until noscat-relay 0.5.0 is on crates.io).

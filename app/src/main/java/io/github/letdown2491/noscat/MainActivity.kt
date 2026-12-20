@@ -1549,7 +1549,7 @@ private fun SettingsScreen(
             // Forget: leave for good. Works while disconnected too.
             SettingRow("Forget mesh", "Leave the mesh and delete this phone's identity and mesh data.") {
                 Button(
-                    onClick = { forgetError = null; confirmForget = true },
+                    onClick = { confirmForget = true },
                     enabled = !forgetting,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.errorContainer,
@@ -1561,13 +1561,13 @@ private fun SettingsScreen(
                         Spacer(Modifier.width(8.dp))
                         Text("Leaving")
                     } else {
-                        Text("Forget")
+                        Text(if (forgetError == null) "Forget" else "Forget anyway")
                     }
                 }
             }
             forgetError?.let {
                 Text(
-                    "Could not leave the mesh ($it). Nothing was deleted; try again when online.",
+                    "Could not leave the mesh ($it). Nothing was deleted. Try again when another device is online, or forget it anyway.",
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
@@ -1578,12 +1578,15 @@ private fun SettingsScreen(
     }
 
     if (confirmForget) {
+        // After a failed try: the other devices may be gone for good.
+        val anyway = forgetError != null
         AlertDialog(
             onDismissRequest = { confirmForget = false },
-            title = { Text("Forget this mesh?") },
+            title = { Text(if (anyway) "Forget without telling the others?" else "Forget this mesh?") },
             text = {
                 Text(
-                    "The other devices remove this phone from the mesh, and its " +
+                    (if (anyway) "The other devices keep listing this phone until you remove it on one of them. Its "
+                    else "The other devices remove this phone from the mesh, and its ") +
                         "identity, chats and mesh data are deleted here. Received files stay. " +
                         "To come back, join again as a new device.",
                 )
@@ -1597,29 +1600,38 @@ private fun SettingsScreen(
                     onClick = {
                         confirmForget = false
                         forgetting = true
+                        forgetError = null
                         scope.launch {
-                            val err = withContext(Dispatchers.IO) { ClientHolder.forget(context) }
+                            val err = withContext(Dispatchers.IO) { ClientHolder.forget(context, anyway) }
                             forgetting = false
                             if (err == null) onForgotten() else forgetError = err
                         }
                     },
                 ) { Text("Forget mesh") }
             },
-            dismissButton = { TextButton(onClick = { confirmForget = false }) { Text("Cancel") } },
+            dismissButton = {
+                TextButton(onClick = { confirmForget = false; forgetError = null }) { Text("Cancel") }
+            },
         )
     }
 }
 
 /** The mesh's relays and STUN servers, as on the desktop's Settings >
- * Network. */
+ * Network. Hidden when neither has anything to say: the mesh's devices are
+ * its relays and nothing is left over from before. */
 @Composable
 private fun NetworkCard() {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var version by remember { mutableStateOf(0) }
-    var builtIn by remember { mutableStateOf(false) }
+    // Read again now and then: the mesh switches by itself.
+    val status by produceState<uniffi.noscat.RelayStatus?>(null, version, ClientHolder.client) {
+        while (isActive) {
+            value = withContext(Dispatchers.IO) { ClientHolder.relayStatus() }
+            delay(15_000)
+        }
+    }
     val loaded by produceState<List<String>?>(null, version, ClientHolder.client) {
-        builtIn = withContext(Dispatchers.IO) { ClientHolder.relayStatus()?.builtIn == true }
         value = withContext(Dispatchers.IO) { ClientHolder.meshStun() }
     }
     var field by remember { mutableStateOf("") }
@@ -1631,9 +1643,12 @@ private fun NetworkCard() {
         seen = loaded
     }
     val typed = field.split(',', ' ').map { it.trim() }.filter { it.isNotEmpty() }
+    val s = status ?: return
+    val stun = stunText(s, set = !loaded.isNullOrEmpty())
+    if (s.builtIn && oldRelaysText(s) == null && stun == null) return
     SettingsCard("Network") {
-        RelayRows()
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        RelayRows(s, divided = stun != null) { version++ }
+        if (stun != null) Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("STUN servers", style = MaterialTheme.typography.titleSmall)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
@@ -1662,10 +1677,7 @@ private fun NetworkCard() {
                 ) { Text("Save") }
             }
             Text(
-                error ?: "How the mesh's devices learn their public address, as ip:port, separated by commas. " +
-                    "Shared with every member. " +
-                    if (builtIn) "You can leave it empty: they ask the devices the internet can reach."
-                    else "Empty: public servers, or none in a private mesh.",
+                error ?: stun,
                 style = MaterialTheme.typography.bodySmall,
                 color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
