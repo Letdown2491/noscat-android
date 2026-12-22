@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONArray
 import org.json.JSONObject
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import uniffi.noscat.MeshMember
 import uniffi.noscat.MemberState
 import uniffi.noscat.meshLeave
@@ -1550,12 +1551,12 @@ object ClientHolder {
 
     /** Bumped after every access change, so the screens showing rules
      * (Access, Settings' summary, the device menu) read them again. */
-    var accessVersion by mutableStateOf(0)
+    var accessVersion by mutableIntStateOf(0)
 
     /** Counts returns to the app (onStart): screens that show what may
      * have changed meanwhile (which host serves a shared name, after the
      * browser opened it) read it again then, rather than polling. */
-    var resumes by mutableStateOf(0)
+    var resumes by mutableIntStateOf(0)
 
     private fun accessChanged(ok: Boolean): Boolean {
         onMain { accessVersion++ }

@@ -1,71 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<issues format="6" by="lint 8.7.2" type="baseline" client="gradle" dependencies="false" name="AGP (8.7.2)" variant="all" version="8.7.2">
-
-    <issue
-        id="ApplySharedPref"
-        message="Consider using `apply()` instead; `commit` writes its data to persistent storage immediately, whereas `apply` will handle it in the background"
-        errorLine1="        prefs(context).edit().putString(KEY, blob).commit()"
-        errorLine2="                                                   ~~~~~~~~">
-        <location
-            file="src/main/java/io/github/letdown2491/noscat/IdentityStore.kt"
-            line="44"
-            column="52"/>
-    </issue>
-
-    <issue
-        id="ApplySharedPref"
-        message="Consider using `apply()` instead; `commit` writes its data to persistent storage immediately, whereas `apply` will handle it in the background"
-        errorLine1="            .commit()"
-        errorLine2="             ~~~~~~~~">
-        <location
-            file="src/main/java/io/github/letdown2491/noscat/IdentityStore.kt"
-            line="87"
-            column="14"/>
-    </issue>
-
-    <issue
-        id="ApplySharedPref"
-        message="Consider using `apply()` instead; `commit` writes its data to persistent storage immediately, whereas `apply` will handle it in the background"
-        errorLine1="            .edit().putString(KEY_MESH, path).commit()"
-        errorLine2="                                              ~~~~~~~~">
-        <location
-            file="src/main/java/io/github/letdown2491/noscat/IdentityStore.kt"
-            line="134"
-            column="47"/>
-    </issue>
-
-    <issue
-        id="ApplySharedPref"
-        message="Consider using `apply()` instead; `commit` writes its data to persistent storage immediately, whereas `apply` will handle it in the background"
-        errorLine1="            .edit().putBoolean(KEY_DISCONNECTED, value).commit()"
-        errorLine2="                                                        ~~~~~~~~">
-        <location
-            file="src/main/java/io/github/letdown2491/noscat/IdentityStore.kt"
-            line="147"
-            column="57"/>
-    </issue>
-
-    <issue
-        id="ApplySharedPref"
-        message="Consider using `apply()` instead; `commit` writes its data to persistent storage immediately, whereas `apply` will handle it in the background"
-        errorLine1="            .edit().putString(KEY_DEVICE_NAME, name).commit()"
-        errorLine2="                                                     ~~~~~~~~">
-        <location
-            file="src/main/java/io/github/letdown2491/noscat/IdentityStore.kt"
-            line="159"
-            column="54"/>
-    </issue>
-
-    <issue
-        id="ApplySharedPref"
-        message="Consider using `apply()` instead; `commit` writes its data to persistent storage immediately, whereas `apply` will handle it in the background"
-        errorLine1="            .edit().putString(KEY_THEME, value).commit()"
-        errorLine2="                                                ~~~~~~~~">
-        <location
-            file="src/main/java/io/github/letdown2491/noscat/IdentityStore.kt"
-            line="188"
-            column="49"/>
-    </issue>
+<issues format="6" by="lint 9.5.3" type="baseline" client="gradle" dependencies="false" name="AGP (9.5.3)" variant="all" version="9.5.3">
 
     <issue
         id="NewApi"
@@ -74,7 +8,7 @@
         errorLine2="                                        ~~~~~~">
         <location
             file="src/main/java/uniffi/noscat/noscat_android.kt"
-            line="1612"
+            line="1792"
             column="41"/>
     </issue>
 
@@ -85,7 +19,7 @@
         errorLine2="                                     ~~~~~~~~">
         <location
             file="src/main/java/uniffi/noscat/noscat_android.kt"
-            line="1615"
+            line="1795"
             column="38"/>
     </issue>
 
@@ -96,74 +30,51 @@
         errorLine2="                                     ~~~~~">
         <location
             file="src/main/java/uniffi/noscat/noscat_android.kt"
-            line="1621"
+            line="1801"
             column="38"/>
     </issue>
 
     <issue
-        id="GradleDependency"
-        message="A newer version of androidx.activity:activity-compose than 1.10.1 is available: 1.13.0"
-        errorLine1="    implementation(&quot;androidx.activity:activity-compose:1.10.1&quot;)"
-        errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        id="OldTargetApi"
+        message="Not targeting the latest versions of Android; compatibility modes apply. Consider testing and updating this version. Consult the `android.os.Build.VERSION_CODES` javadoc for details."
+        errorLine1="        targetSdk = 36"
+        errorLine2="        ~~~~~~~~~~~~~~">
         <location
             file="build.gradle.kts"
-            line="93"
-            column="20"/>
+            line="19"
+            column="9"/>
     </issue>
 
     <issue
-        id="GradleDependency"
-        message="A newer version of androidx.core:core-ktx than 1.16.0 is available: 1.19.1"
-        errorLine1="    implementation(&quot;androidx.core:core-ktx:1.16.0&quot;)"
-        errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        id="Aligned16KB"
+        message="The native library `arm64-v8a/libtermux.so` (from `com.github.termux.termux-app:terminal-emulator:v0.118.3`) is not 16 KB aligned">
+        <location
+            file="$GRADLE_USER_HOME/caches/9.9.4/transforms/91b8653d89740f5d9471d0c484e1df85/transformed/terminal-emulator-v0.118.3/jni/arm64-v8a/libtermux.so"/>
+    </issue>
+
+    <issue
+        id="Aligned16KB"
+        message="The native library `arm64-v8a/libtermux.so` (from `com.github.termux.termux-app:terminal-emulator:v0.118.3`) is not 16 KB aligned">
+        <location
+            file="$GRADLE_USER_HOME/caches/9.9.4/transforms/91b8653d89740f5d9471d0c484e1df85/transformed/terminal-emulator-v0.118.3/jni/arm64-v8a/libtermux.so"/>
+    </issue>
+
+    <issue
+        id="Aligned16KB"
+        message="The native library `arm64-v8a/libtermux.so` (from `com.github.termux.termux-app:terminal-emulator:v0.118.3`) is not 16 KB aligned">
+        <location
+            file="$GRADLE_USER_HOME/caches/9.9.4/transforms/91b8653d89740f5d9471d0c484e1df85/transformed/terminal-emulator-v0.118.3/jni/arm64-v8a/libtermux.so"/>
+    </issue>
+
+    <issue
+        id="ChromeOsAbiSupport"
+        message="Missing x86_64 ABI support for ChromeOS"
+        errorLine1="        ndk { abiFilters += &quot;arm64-v8a&quot; }"
+        errorLine2="                            ~~~~~~~~~~~">
         <location
             file="build.gradle.kts"
-            line="94"
-            column="20"/>
-    </issue>
-
-    <issue
-        id="GradleDependency"
-        message="A newer version of androidx.lifecycle:lifecycle-runtime-ktx than 2.8.7 is available: 2.11.1"
-        errorLine1="    implementation(&quot;androidx.lifecycle:lifecycle-runtime-ktx:2.8.7&quot;)"
-        errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="build.gradle.kts"
-            line="95"
-            column="20"/>
-    </issue>
-
-    <issue
-        id="ProduceStateDoesNotAssignValue"
-        message="produceState calls should assign `value` inside the producer lambda"
-        errorLine1="    val rules by produceState&lt;AccessView?>(null, version, keys, ClientHolder.client) {"
-        errorLine2="                 ~~~~~~~~~~~~">
-        <location
-            file="src/main/java/io/github/letdown2491/noscat/MainActivity.kt"
-            line="1725"
-            column="18"/>
-    </issue>
-
-    <issue
-        id="ProduceStateDoesNotAssignValue"
-        message="produceState calls should assign `value` inside the producer lambda"
-        errorLine1="    val loaded by produceState&lt;List&lt;String>?>(null, version, ClientHolder.client) {"
-        errorLine2="                  ~~~~~~~~~~~~">
-        <location
-            file="src/main/java/io/github/letdown2491/noscat/MainActivity.kt"
-            line="1782"
-            column="19"/>
-    </issue>
-
-    <issue
-        id="ProduceStateDoesNotAssignValue"
-        message="produceState calls should assign `value` inside the producer lambda"
-        errorLine1="    val code by produceState&lt;String?>(null, npub) {"
-        errorLine2="                ~~~~~~~~~~~~">
-        <location
-            file="src/main/java/io/github/letdown2491/noscat/Ui.kt"
-            line="477"
-            column="17"/>
+            line="28"
+            column="29"/>
     </issue>
 
     <issue
@@ -191,7 +102,7 @@
         errorLine2="                         ~~~~~~~~~~~~~~">
         <location
             file="src/main/java/io/github/letdown2491/noscat/ClientHolder.kt"
-            line="68"
+            line="70"
             column="26"/>
     </issue>
 
@@ -202,7 +113,7 @@
         errorLine2="                        ~~~~~~~~~~~~~~">
         <location
             file="src/main/java/io/github/letdown2491/noscat/ClientHolder.kt"
-            line="88"
+            line="100"
             column="25"/>
     </issue>
 
@@ -213,7 +124,7 @@
         errorLine2="                                ~~~~~~~~~~~~~~">
         <location
             file="src/main/java/io/github/letdown2491/noscat/MainActivity.kt"
-            line="239"
+            line="254"
             column="33"/>
     </issue>
 
@@ -224,7 +135,7 @@
         errorLine2="                              ~~~~~~~~~~~~~~">
         <location
             file="src/main/java/io/github/letdown2491/noscat/MainActivity.kt"
-            line="444"
+            line="486"
             column="31"/>
     </issue>
 
@@ -235,7 +146,7 @@
         errorLine2="                              ~~~~~~~~~~~~~~">
         <location
             file="src/main/java/io/github/letdown2491/noscat/MainActivity.kt"
-            line="1525"
+            line="1424"
             column="31"/>
     </issue>
 
@@ -246,18 +157,7 @@
         errorLine2="                              ~~~~~~~~~~~~~~">
         <location
             file="src/main/java/io/github/letdown2491/noscat/MainActivity.kt"
-            line="1722"
-            column="31"/>
-    </issue>
-
-    <issue
-        id="AutoboxingStateCreation"
-        message="Prefer `mutableIntStateOf` instead of `mutableStateOf`"
-        errorLine1="    var version by remember { mutableStateOf(0) }"
-        errorLine2="                              ~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/io/github/letdown2491/noscat/MainActivity.kt"
-            line="1781"
+            line="1630"
             column="31"/>
     </issue>
 

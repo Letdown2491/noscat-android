@@ -3,6 +3,7 @@ package io.github.letdown2491.noscat
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import androidx.core.content.edit
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -41,7 +42,7 @@ object IdentityStore {
         val ct = cipher.doFinal(secretHex.toByteArray(Charsets.UTF_8))
         val iv = cipher.iv ?: error("keystore did not produce an IV")
         val blob = android.util.Base64.encodeToString(iv + ct, android.util.Base64.NO_WRAP)
-        prefs(context).edit().putString(KEY, blob).commit()
+        prefs(context).edit(commit = true) { putString(KEY, blob) }
     }
 
     private fun prefs(context: Context) =
@@ -82,9 +83,9 @@ object IdentityStore {
         cipher.init(Cipher.ENCRYPT_MODE, keystoreKey())
         val ct = cipher.doFinal(key)
         val iv = cipher.iv ?: error("keystore did not produce an IV")
-        prefs(context).edit()
-            .putString(STORAGE_KEY, android.util.Base64.encodeToString(iv + ct, android.util.Base64.NO_WRAP))
-            .commit()
+        prefs(context).edit(commit = true) {
+            putString(STORAGE_KEY, android.util.Base64.encodeToString(iv + ct, android.util.Base64.NO_WRAP))
+        }
         return StorageKeyResult.Ok(key)
     }
 
@@ -119,7 +120,7 @@ object AppPrefs {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         prefs.getString("nav_token", null)?.let { return it }
         val token = java.util.UUID.randomUUID().toString()
-        prefs.edit().putString("nav_token", token).apply()
+        prefs.edit { putString("nav_token", token) }
         return token
     }
 
@@ -131,7 +132,7 @@ object AppPrefs {
 
     fun setMeshDir(context: Context, path: String?) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY_MESH, path).commit()
+            .edit(commit = true) { putString(KEY_MESH, path) }
     }
 
     private const val KEY_DISCONNECTED = "disconnected"
@@ -144,7 +145,7 @@ object AppPrefs {
 
     fun setDisconnected(context: Context, value: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putBoolean(KEY_DISCONNECTED, value).commit()
+            .edit(commit = true) { putBoolean(KEY_DISCONNECTED, value) }
     }
 
     private const val KEY_DEVICE_NAME = "device_name"
@@ -156,7 +157,7 @@ object AppPrefs {
 
     fun setDeviceName(context: Context, name: String?) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY_DEVICE_NAME, name).commit()
+            .edit(commit = true) { putString(KEY_DEVICE_NAME, name) }
     }
 
     private const val KEY_MESH_NAME = "mesh_name"
@@ -169,7 +170,7 @@ object AppPrefs {
 
     fun setMeshName(context: Context, name: String?) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY_MESH_NAME, name).apply()
+            .edit { putString(KEY_MESH_NAME, name) }
     }
 
     private const val KEY_THEME = "theme"
@@ -185,6 +186,6 @@ object AppPrefs {
 
     fun setTheme(context: Context, value: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY_THEME, value).commit()
+            .edit(commit = true) { putString(KEY_THEME, value) }
     }
 }

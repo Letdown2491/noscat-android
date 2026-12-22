@@ -30,6 +30,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -101,7 +102,7 @@ fun rememberAccess(): AccessSnapshot? {
  * (null: the list); [onDevice] opens or closes one. */
 @Composable
 fun AccessScreen(device: String?, onDevice: (String?) -> Unit) {
-    var tab by remember { mutableStateOf(0) }
+    var tab by remember { mutableIntStateOf(0) }
     val access = rememberAccess()
     Column(Modifier.fillMaxSize()) {
         if (device == null) {

@@ -8,7 +8,6 @@ import android.content.ActivityNotFoundException
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
@@ -68,6 +67,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
@@ -329,7 +329,7 @@ internal fun SharedRowItem(r: ClientHolder.SharedRow, onEdit: () -> Unit) {
                 if (url != null) {
                     IconButton(onClick = {
                         try {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
                         } catch (_: ActivityNotFoundException) {
                             toast(context, "No browser to open it in")
                         }
@@ -479,7 +479,7 @@ internal fun ServiceRow(m: MeshService, onForward: () -> Unit) {
                         enabled = m.online,
                         onClick = {
                             try {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
                             } catch (_: ActivityNotFoundException) {
                                 toast(context, "No browser to open it in")
                             }
