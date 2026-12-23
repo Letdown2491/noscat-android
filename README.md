@@ -9,6 +9,7 @@ account. From your phone you can:
 - open other devices' web services in the phone's browser, and forward
   their other ports (new in 0.8),
 - open a terminal on your computers,
+- see a computer's screen,
 - choose who may send things to the phone.
 
 <p align="center">
@@ -83,6 +84,10 @@ Settings and Disconnect. Settings > Diagnostics shows the event log; **Copy**
 copies it for a bug report. Debug builds also write Noscat's own log (starts,
 relays, connections) to `noscat-debug.log` in the app's files:
 `adb shell run-as io.github.letdown2491.noscat cat files/noscat-debug.log`.
+
+## See a computer's screen
+
+A device that shares its screen (Noscat for Linux on Wayland, **Settings**, **Share this screen**) has a screen button on its row. Tap it, and approve the request on that computer if it asks. Pinch to zoom, drag to move around, double tap to zoom in or out, and tap once for the bar with the rotate button. Back ends the session. In another app the video pauses, and after two minutes the session ends. The phone can only watch for now.
 
 ## Terminal and access
 

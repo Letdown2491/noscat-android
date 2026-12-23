@@ -31,6 +31,8 @@ import uniffi.noscat.MeshService
 import uniffi.noscat.NoscatClient
 import uniffi.noscat.RelayStatus
 import uniffi.noscat.generateIdentity
+import uniffi.noscat.ScreenLimits
+import uniffi.noscat.ScreenOffer
 import java.io.File
 
 /**
@@ -164,6 +166,7 @@ object ClientHolder {
                     put("thisDevice", m.thisDevice)
                     put("reachable", m.reachable)
                     put("control", m.control)
+                    put("screen", m.screen.name)
                     put("state", m.state.name)
                     m.name?.let { put("name", it) } ?: put("name", JSONObject.NULL)
                     m.lastSeenSecs?.let { put("lastSeenSecs", it.toLong()) }
@@ -200,6 +203,7 @@ object ClientHolder {
                 // Live state, never saved.
                 reached = false,
                 control = m.optBoolean("control", false),
+                screen = runCatching { ScreenOffer.valueOf(m.optString("screen")) }.getOrDefault(ScreenOffer.NONE),
                 // Live state, never saved: the running client says.
                 connected = false,
                 services = emptyList(),
@@ -961,7 +965,13 @@ object ClientHolder {
             // never enabled, so these do not arrive.
             // A refusal shows in Activity, which the phone gains in 0.11.0.
             is Event.AccessRequest, is Event.AccessResolved, is Event.AccessRefused,
-            is Event.TerminalOpened, is Event.TerminalClosed -> {}
+            is Event.TerminalOpened, is Event.TerminalClosed,
+            // Nor does it share its screen or control others' yet.
+            is Event.ScreenOpened, is Event.ScreenClosed, is Event.ScreenInput, is Event.ScreenInputEnded -> {}
+            is Event.ScreenWaiting -> main.post {
+                screen?.takeIf { it.peer == event.peer && it.state == RemoteScreen.State.Opening }
+                    ?.state = RemoteScreen.State.Waiting
+            }
             is Event.TerminalWaiting -> main.post {
                 terminal?.takeIf { it.peer == event.peer && it.state == RemoteTerminal.State.Opening }
                     ?.state = RemoteTerminal.State.Waiting
@@ -1447,6 +1457,8 @@ object ClientHolder {
         is Event.TerminalOpened -> "terminal opened by ${event.peer}"
         is Event.TerminalClosed -> "terminal of ${event.peer} closed"
         is Event.TerminalOutput -> ""
+        is Event.ScreenWaiting -> "waiting for ${nameOf(event.peer)} to approve"
+        is Event.ScreenOpened, is Event.ScreenClosed, is Event.ScreenInput, is Event.ScreenInputEnded -> ""
         is Event.TerminalExited -> "terminal ended: " + (event.code?.let { "exit $it" } ?: event.error.orEmpty())
     }
 
@@ -1540,6 +1552,41 @@ object ClientHolder {
         }.start()
     }
 
+    // ---- a member's screen ------------------------------------------------
+
+    /** The member's screen being viewed (full screen while set). */
+    var screen: RemoteScreen? by mutableStateOf(null)
+
+    /** View a member's screen: shown at once, and the session starts when
+     * the member says yes. */
+    fun openScreen(peer: String, name: String) {
+        screen?.close()
+        val s = RemoteScreen(peer, name)
+        screen = s
+        val c = client ?: run { s.ended("This phone isn't connected."); return }
+        Thread {
+            try {
+                val v = c.openScreen(peer, ScreenLimits(0u, 0u, 30u))
+                main.post { s.started(v) }
+            } catch (e: Throwable) {
+                val msg = e.message.orEmpty()
+                val text = when {
+                    "not permitted" in msg -> "$name did not let this phone see its screen."
+                    "does not offer" in msg -> "$name can't share its screen right now."
+                    "another device" in msg -> "Another device is viewing $name's screen."
+                    else -> "Could not open the screen: ${scrub(msg)}"
+                }
+                main.post { s.ended(text) }
+            }
+        }.start()
+    }
+
+    fun closeScreen() {
+        val s = screen
+        screen = null
+        s?.close()
+    }
+
     // ---- access (who may do what to this phone) ---------------------------
     // Blocking FFI calls: run them on Dispatchers.IO.
 
@@ -1625,6 +1672,7 @@ fun mergeRoster(fetched: List<MeshMember>, prev: List<MeshMember>?, elapsedSecs:
                 admin = m.admin,
                 reachable = p.reachable || m.reachable,
                 control = p.control || m.control,
+                screen = if (m.screen == ScreenOffer.NONE) p.screen else m.screen,
                 connected = m.connected,
                 lastSeenSecs = p.lastSeenSecs?.let { it + elapsedSecs },
             )

@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.produceState
+import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.LocalContentColor
@@ -87,6 +88,7 @@ import uniffi.noscat.generateIdentity
 import uniffi.noscat.meshJoin
 import uniffi.noscat.meshPrepare
 import uniffi.noscat.pairingCode
+import uniffi.noscat.ScreenOffer
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -317,6 +319,11 @@ private fun Root() {
     // A terminal takes the whole screen while it is open; Back closes it.
     ClientHolder.terminal?.let { t ->
         TerminalScreen(t, onClose = { ClientHolder.closeTerminal() })
+        return
+    }
+    // And so does a member's screen.
+    ClientHolder.screen?.let { s ->
+        ScreenScreen(s, onClose = { ClientHolder.closeScreen() })
         return
     }
 
@@ -800,6 +807,9 @@ private fun DevicesScreen(onOpenChat: (String) -> Unit, onInvite: () -> Unit, on
                         onTerminal = if (m.control) {
                             { ClientHolder.openTerminal(m.npub, memberLabel(m)) }
                         } else null,
+                        onScreen = if (m.screen != ScreenOffer.NONE) {
+                            { ClientHolder.openScreen(m.npub, memberLabel(m)) }
+                        } else null,
                         blocked = access?.blocked?.contains(m.npub) == true,
                         onAccess = { onAccess(m.npub) },
                     )
@@ -867,6 +877,7 @@ private fun DeviceRow(
     onSend: () -> Unit,
     onClipboard: () -> Unit,
     onTerminal: (() -> Unit)?,
+    onScreen: (() -> Unit)?,
     blocked: Boolean,
     onAccess: () -> Unit,
 ) {
@@ -924,6 +935,11 @@ private fun DeviceRow(
                             )
                         }
                     }
+                    if (onScreen != null) {
+                        IconButton(onClick = onScreen) {
+                            Icon(Icons.Outlined.DesktopWindows, contentDescription = "See $name's screen")
+                        }
+                    }
                     Box {
                         IconButton(onClick = { menu = true }) {
                             Icon(Icons.Outlined.MoreVert, contentDescription = "More actions for $name")
@@ -949,6 +965,13 @@ private fun DeviceRow(
                                     text = { Text("Open a terminal") },
                                     leadingIcon = { Icon(Icons.Outlined.Terminal, null) },
                                     onClick = { menu = false; onTerminal() },
+                                )
+                            }
+                            if (onScreen != null) {
+                                DropdownMenuItem(
+                                    text = { Text("See the screen") },
+                                    leadingIcon = { Icon(Icons.Outlined.DesktopWindows, null) },
+                                    onClick = { menu = false; onScreen() },
                                 )
                             }
                             HorizontalDivider()

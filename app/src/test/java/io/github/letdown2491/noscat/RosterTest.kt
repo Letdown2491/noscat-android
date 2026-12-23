@@ -7,6 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import uniffi.noscat.MemberState
 import uniffi.noscat.MeshMember
+import uniffi.noscat.ScreenOffer
 
 class RosterTest {
     private fun member(
@@ -16,22 +17,24 @@ class RosterTest {
         admin: Boolean = false,
         reachable: Boolean = false,
         control: Boolean = false,
+        screen: ScreenOffer = ScreenOffer.NONE,
         connected: Boolean = false,
     ) = MeshMember(
         npub = npub, name = name, lastSeenSecs = lastSeen, online = lastSeen != null, admin = admin,
-        thisDevice = false, reachable = reachable, reached = false, control = control, connected = connected,
+        thisDevice = false, reachable = reachable, reached = false, control = control, screen = screen, connected = connected,
         state = MemberState.ACTIVE, services = emptyList(),
     )
 
     @Test
     fun aMissedLookupKeepsTheNameAndAgesThePresence() {
-        val prev = listOf(member("npub1a", name = "laptop", lastSeen = 10uL, reachable = true, control = true))
+        val prev = listOf(member("npub1a", name = "laptop", lastSeen = 10uL, reachable = true, control = true, screen = ScreenOffer.VIEW))
         val fetched = listOf(member("npub1a", admin = true, connected = true))
         val m = mergeRoster(fetched, prev, elapsedSecs = 30uL, myNpub = null).single()
         assertEquals("laptop", m.name)
         assertEquals(40uL, m.lastSeenSecs)
         // Membership facts come from the fetch; the advert's flags stay.
         assertTrue(m.admin && m.connected && m.reachable && m.control)
+        assertEquals(ScreenOffer.VIEW, m.screen)
     }
 
     @Test
