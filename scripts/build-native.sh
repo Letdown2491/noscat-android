@@ -43,7 +43,6 @@ if [ "${1:-}" = "local" ]; then
   podman run --rm \
     $(eval echo $COMMON_ENV) \
     -v "$NOSCAT_DIR:/noscat:z" \
-    -v "$NOSCAT_DIR/../noscat-relay:/noscat-relay:z" \
     -v "$PWD/app/src/main:/out:Z" \
     -w /noscat localhost/noscat-dev \
     sh -c "set -eu

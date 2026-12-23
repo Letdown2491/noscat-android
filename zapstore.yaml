@@ -21,7 +21,7 @@ description: |
 
   **How it works**
 
-  The mesh's membership is an end-to-end encrypted group (Marmot, built on MLS) carried by Nostr relays. Your data doesn't go through the relays: it goes straight from device to device over an encrypted connection, or through another of your own devices when there's no direct path. Each device has its own Nostr key, and nothing is shared with anyone outside your mesh.
+  The mesh's membership is an end-to-end encrypted group (Marmot, built on MLS) carried by Nostr relays, and your own devices are those relays. Your data doesn't go through them: it goes straight from device to device over an encrypted connection, or through another of your own devices when there's no direct path. Each device has its own Nostr key, and nothing is shared with anyone outside your mesh.
 
   **Getting started**
 
