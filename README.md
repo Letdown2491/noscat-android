@@ -32,8 +32,7 @@ phone's device identity, so it would have to join again as a new device.
 
 ## Joining a mesh
 
-The app cannot create a mesh yet; a device running the Noscat CLI does that
-(`noscat mesh create <name>`).
+The app cannot create a mesh yet: do that on a computer, with **Create a mesh** in the desktop app (0.11.1 or newer) or `noscat mesh create <name>` on the command line.
 
 1. On a device in the mesh, show its pairing code: **Invite a device** in the
    apps, or `noscat mesh qr` on a computer (`noscat up` prints it too).
