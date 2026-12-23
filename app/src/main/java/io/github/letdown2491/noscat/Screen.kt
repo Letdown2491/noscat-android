@@ -10,32 +10,50 @@ import android.media.MediaCodec
 import android.media.MediaFormat
 import android.os.Handler
 import android.os.Looper
+import android.text.InputType
 import android.view.GestureDetector
+import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.Surface
 import android.view.TextureView
+import android.view.ViewConfiguration
+import android.view.inputmethod.BaseInputConnection
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Keyboard
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.ScreenRotation
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -46,6 +64,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -56,9 +75,12 @@ import androidx.core.view.WindowInsetsControllerCompat
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import kotlin.concurrent.thread
+import kotlin.math.hypot
 import kotlinx.coroutines.delay
+import uniffi.noscat.ScreenButton
 import uniffi.noscat.ScreenEnd
 import uniffi.noscat.ScreenFrame
+import uniffi.noscat.ScreenInput
 import uniffi.noscat.ScreenLimits
 import uniffi.noscat.ScreenView
 
@@ -77,12 +99,23 @@ private const val AWAY_MS = 2 * 60_000L
  * frames and feeds the decoder. Off screen (another app, a rotation) the
  * member is asked to pause, and a new decoder starts from a keyframe.
  */
-class RemoteScreen(val peer: String, val name: String) {
+class RemoteScreen(val peer: String, val name: String, val canControl: Boolean) {
     enum class State { Opening, Waiting, Open, Ended }
+    enum class Control { Off, Asking, On }
 
     var state by mutableStateOf(State.Opening)
     /** Why it ended, in the user's words; null while it runs. */
     var endText: String? by mutableStateOf(null)
+    var control by mutableStateOf(Control.Off)
+        private set
+    /** Why there is no control, for a moment. */
+    var note: String? by mutableStateOf(null)
+    /** Sticky modifiers from the key row: they go with the next key
+     * or click. */
+    var ctrl by mutableStateOf(false)
+    var alt by mutableStateOf(false)
+    /** The Windows key, or Cmd. */
+    var sup by mutableStateOf(false)
     /** Held sideways, whatever the phone's own rotation setting. */
     var landscape by mutableStateOf(false)
     /** The pictures' size, for the view; told on the main thread. */
@@ -107,6 +140,124 @@ class RemoteScreen(val peer: String, val name: String) {
     private var decodeHeight = 0
     /** Nothing decodes until a keyframe comes. */
     private var needsKeyframe = true
+
+    private var input: ScreenInput? = null
+    /** Input in order, apart from [io], which may wait. */
+    private val hands = Executors.newSingleThreadExecutor()
+
+    private fun act(call: (ScreenInput) -> Unit) {
+        val i = input ?: return
+        runCatching { hands.execute { runCatching { call(i) } } }
+    }
+
+    /** Main thread: ask the member for control. */
+    fun takeControl() {
+        val v = view ?: return
+        if (control != Control.Off) return
+        control = Control.Asking
+        note = null
+        // Waits while the member asks its user.
+        thread(name = "noscat-control") {
+            val got = runCatching { v.openInput() }
+            main.post {
+                val i = got.getOrNull()
+                when {
+                    control != Control.Asking -> if (i != null) thread { runCatching { i.end(); i.close() } }
+                    i != null -> {
+                        input = i
+                        control = Control.On
+                    }
+                    else -> {
+                        control = Control.Off
+                        val msg = got.exceptionOrNull()?.message.orEmpty()
+                        note = when {
+                            "not permitted" in msg -> "$name did not let this phone control it."
+                            "does not offer" in msg -> "$name can't be controlled right now."
+                            else -> "Could not take control."
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Main thread: give control back, or stop asking; viewing goes on. */
+    fun dropControl() {
+        val i = input
+        input = null
+        control = Control.Off
+        sticky()
+        if (i != null) runCatching { hands.execute { runCatching { i.end(); i.close() } } }
+    }
+
+    /** Main thread: the member ended control. */
+    fun controlEnded() {
+        if (control != Control.On) return
+        dropControl()
+        if (state == State.Open) note = "$name took control back."
+    }
+
+    /** To a place on the picture, 0 to 1 across and down. */
+    fun moveTo(x: Float, y: Float) {
+        fun part(v: Float) = (v * 65535).toInt().coerceIn(0, 65535).toUShort()
+        act { it.moveTo(part(x), part(y)) }
+    }
+
+    /** Keys held for a click, until its button is up: Super and a drag
+     * moves a window on many desktops. */
+    private var withButton = emptyList<Int>()
+
+    fun button(right: Boolean, down: Boolean) {
+        val b = if (right) ScreenButton.RIGHT else ScreenButton.LEFT
+        if (down) {
+            val mods = sticky()
+            withButton = mods
+            act { i ->
+                mods.forEach { i.key(it.toUShort(), true) }
+                i.button(b, true)
+            }
+        } else {
+            val mods = withButton
+            withButton = emptyList()
+            act { i ->
+                i.button(b, false)
+                mods.reversed().forEach { i.key(it.toUShort(), false) }
+            }
+        }
+    }
+
+    /** The sticky modifiers that are on, which this turns off. */
+    private fun sticky(): List<Int> {
+        val on = listOfNotNull(Keys.CTRL.takeIf { ctrl }, Keys.ALT.takeIf { alt }, Keys.SUPER.takeIf { sup })
+        ctrl = false
+        alt = false
+        sup = false
+        return on
+    }
+
+    /** In 1/120 of a wheel step, positive to the right and down. */
+    fun scroll(dx: Int, dy: Int) {
+        fun fit(v: Int) = v.coerceIn(-32767, 32767).toShort()
+        act { it.scroll(fit(dx), fit(dy)) }
+    }
+
+    /** [call] with the sticky modifiers and [more] held. */
+    private fun held(more: List<Int>, call: (ScreenInput) -> Unit) {
+        val mods = (more + sticky()).distinct()
+        act { i ->
+            mods.forEach { i.key(it.toUShort(), true) }
+            call(i)
+            mods.reversed().forEach { i.key(it.toUShort(), false) }
+        }
+    }
+
+    /** A key by its USB number ([Keys]). */
+    fun key(usage: Int, mods: List<Int> = emptyList()) = held(mods) {
+        it.key(usage.toUShort(), true)
+        it.key(usage.toUShort(), false)
+    }
+
+    fun type(text: String, mods: List<Int> = emptyList()) = held(mods) { it.text(text) }
 
     private val away = Runnable { ended("Stopped: the app was in the background.") }
 
@@ -217,6 +368,8 @@ class RemoteScreen(val peer: String, val name: String) {
         state = State.Ended
         endText = text
         main.removeCallbacks(away)
+        dropControl()
+        hands.shutdown()
         val v = view
         view = null
         decoder?.running = false
@@ -319,10 +472,20 @@ class Viewport {
     /** Far enough to read small text on a dense phone. */
     private val most get() = maxOf(4f, 3f / fit)
 
-    fun view(w: Int, h: Int) {
+    /** The view's size. Only its height changing is the keyboard coming or
+     * going: then the picture keeps its size, and [keep], a place down it
+     * from 0 to 1, stays in sight. */
+    fun view(w: Int, h: Int, keep: Float? = null) {
+        val before = if (ready && viewWidth == w.toFloat()) scale else null
         viewWidth = w.toFloat()
         viewHeight = h.toFloat()
-        reset()
+        if (before == null || !ready || h == 0) return reset()
+        zoom = (before / fit).coerceIn(1f, most)
+        if (keep != null) {
+            val at = keep * height()
+            y = y.coerceIn(viewHeight * 0.2f - at, viewHeight * 0.8f - at)
+        }
+        settle()
     }
 
     fun picture(w: Int, h: Int) {
@@ -371,7 +534,8 @@ class Viewport {
 }
 
 /** Draws [RemoteScreen]'s pictures. Pinch zooms, a drag moves, a double tap
- * zooms in and out, and a tap calls [onTap]. */
+ * zooms in and out, and a tap calls [onTap]. In control of the screen,
+ * touches and the keyboard act on it instead ([ControlTouch]). */
 @SuppressLint("ViewConstructor")
 class RemoteScreenView(context: Context, private val s: RemoteScreen, private val onTap: () -> Unit) :
     TextureView(context), TextureView.SurfaceTextureListener {
@@ -417,7 +581,60 @@ class RemoteScreenView(context: Context, private val s: RemoteScreen, private va
         }
     })
 
+    /** The last place acted on, 0 to 1 down the picture. */
+    private var lastY: Float? = null
+    private var scrollX = 0f
+    private var scrollY = 0f
+
+    private val touch = ControlTouch(
+        ViewConfiguration.get(context).scaledTouchSlop.toFloat(),
+        object : Hand {
+            override fun move(x: Float, y: Float): Boolean {
+                if (!port.ready) return false
+                val (px, py) = (x - port.x) / port.width() to (y - port.y) / port.height()
+                // A drag may leave the picture; its edge is where it goes.
+                if (!dragging && (px !in 0f..1f || py !in 0f..1f)) return false
+                lastY = py.coerceIn(0f, 1f)
+                s.moveTo(px, py)
+                return true
+            }
+            override fun button(right: Boolean, down: Boolean) {
+                if (!right) dragging = down
+                s.button(right, down)
+            }
+            override fun scroll(dx: Float, dy: Float) {
+                if (!port.ready) return
+                // A wheel step, 120, moves things about 15 pixels.
+                scrollX -= dx / port.scale * 8
+                scrollY -= dy / port.scale * 8
+                val (ix, iy) = scrollX.toInt() to scrollY.toInt()
+                if (ix == 0 && iy == 0) return
+                scrollX -= ix
+                scrollY -= iy
+                s.scroll(ix, iy)
+            }
+            override fun pan(dx: Float, dy: Float) {
+                port.pan(dx, dy)
+                place()
+            }
+            override fun zoom(factor: Float, x: Float, y: Float) {
+                port.zoomBy(factor, x, y)
+                place()
+            }
+            override fun buzz() {
+                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            }
+        },
+    ) { ms, task ->
+        val r = Runnable(task)
+        postDelayed(r, ms)
+        ({ removeCallbacks(r) })
+    }
+    private var dragging = false
+
     init {
+        isFocusable = true
+        isFocusableInTouchMode = true
         // Double taps are this view's own, not the pinch's.
         pinch.isQuickScaleEnabled = false
         surfaceTextureListener = this
@@ -435,12 +652,13 @@ class RemoteScreenView(context: Context, private val s: RemoteScreen, private va
     // it must not keep the Activity through this view.
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        touch.cancel()
         s.onSize = null
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        port.view(w, h)
+        port.view(w, h, lastY.takeIf { s.control == RemoteScreen.Control.On })
         place()
     }
 
@@ -470,8 +688,81 @@ class RemoteScreenView(context: Context, private val s: RemoteScreen, private va
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        pinch.onTouchEvent(event)
-        gestures.onTouchEvent(event)
+        if (s.control != RemoteScreen.Control.On) {
+            pinch.onTouchEvent(event)
+            gestures.onTouchEvent(event)
+            return true
+        }
+        val two = event.pointerCount >= 2
+        val x = if (two) (event.getX(0) + event.getX(1)) / 2 else event.x
+        val y = if (two) (event.getY(0) + event.getY(1)) / 2 else event.y
+        fun apart() = hypot(event.getX(0) - event.getX(1), event.getY(0) - event.getY(1))
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> touch.down(x, y)
+            MotionEvent.ACTION_POINTER_DOWN -> if (event.pointerCount == 2) touch.second(x, y, apart()) else touch.fewer()
+            // A drag follows its own finger.
+            MotionEvent.ACTION_MOVE -> {
+                if (two) touch.moveTwo(x, y, apart())
+                touch.move(event.x, event.y)
+            }
+            MotionEvent.ACTION_POINTER_UP -> touch.fewer()
+            MotionEvent.ACTION_UP -> touch.up()
+            MotionEvent.ACTION_CANCEL -> touch.cancel()
+        }
+        return true
+    }
+
+    fun showKeyboard() {
+        requestFocus()
+        // After focus settles, as in the terminal.
+        post { context.getSystemService(InputMethodManager::class.java)?.showSoftInput(this, 0) }
+    }
+
+    fun hideKeyboard() {
+        context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(windowToken, 0)
+    }
+
+    override fun onCheckIsTextEditor() = s.control == RemoteScreen.Control.On
+
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
+        if (s.control != RemoteScreen.Control.On) return null
+        // No suggestions: what is typed there cannot be corrected from here.
+        outAttrs.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or
+            InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        return object : BaseInputConnection(this, false) {
+            override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean {
+                if (text.toString() == "\n") s.key(Keys.ENTER) else if (text.isNotEmpty()) s.type(text.toString())
+                return true
+            }
+            override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
+                repeat(beforeLength) { s.key(Keys.BACKSPACE) }
+                repeat(afterLength) { s.key(Keys.DELETE) }
+                return true
+            }
+            override fun sendKeyEvent(event: KeyEvent): Boolean {
+                if (event.action == KeyEvent.ACTION_DOWN) onKeyDown(event.keyCode, event)
+                return true
+            }
+        }
+    }
+
+    /** Special keys of the on-screen keyboard, and all of a real one. */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (s.control != RemoteScreen.Control.On || keyCode == KeyEvent.KEYCODE_BACK) return super.onKeyDown(keyCode, event)
+        val mods = listOfNotNull(
+            Keys.CTRL.takeIf { event.isCtrlPressed },
+            Keys.ALT.takeIf { event.isAltPressed },
+            Keys.SUPER.takeIf { event.isMetaPressed },
+        )
+        Keys.of(keyCode)?.let {
+            s.key(it, if (event.isShiftPressed) mods + Keys.SHIFT else mods)
+            return true
+        }
+        val ch = event.getUnicodeChar(event.metaState and (KeyEvent.META_CTRL_MASK or KeyEvent.META_META_MASK).inv())
+        // Accents waiting for their letter have the high bit.
+        if (ch <= 0) return super.onKeyDown(keyCode, event)
+        s.type(String(Character.toChars(ch)), mods)
         return true
     }
 }
@@ -484,7 +775,10 @@ fun ScreenScreen(s: RemoteScreen, onClose: () -> Unit) {
     val root = LocalView.current
     val activity = root.context as? Activity
     val open = s.state == RemoteScreen.State.Open
+    val inControl = s.control == RemoteScreen.Control.On
     var bar by remember { mutableStateOf(true) }
+    var view by remember { mutableStateOf<RemoteScreenView?>(null) }
+    val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
     // The whole screen, awake, while this shows.
     DisposableEffect(s) {
@@ -506,61 +800,137 @@ fun ScreenScreen(s: RemoteScreen, onClose: () -> Unit) {
         activity?.requestedOrientation = if (s.landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
-    LaunchedEffect(open, bar) {
-        if (open && bar) {
+    LaunchedEffect(s.note) {
+        if (s.note != null) {
+            delay(4000)
+            s.note = null
+        }
+    }
+    LaunchedEffect(inControl) { if (!inControl) view?.hideKeyboard() }
+    LaunchedEffect(open, bar, s.control) {
+        if (open && bar && s.control != RemoteScreen.Control.Asking) {
             delay(4000)
             bar = false
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        AndroidView(
-            factory = { ctx -> RemoteScreenView(ctx, s) { bar = !bar } },
-            modifier = Modifier.fillMaxSize(),
-        )
-        if (bar || !open) {
-            Row(
-                Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.6f))
-                    .displayCutoutPadding().padding(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onClose) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Stop viewing", tint = Color.White)
-                }
-                Text(s.name, Modifier.weight(1f).padding(start = 4.dp), color = Color.White, maxLines = 1)
-                IconButton(onClick = { s.landscape = !s.landscape }) {
-                    Icon(Icons.Outlined.ScreenRotation, contentDescription = "Turn the picture", tint = Color.White)
+    Column(Modifier.fillMaxSize().background(Color.Black).imePadding()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            AndroidView(
+                factory = { ctx -> RemoteScreenView(ctx, s) { bar = !bar }.also { view = it } },
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (bar || !open) {
+                Row(
+                    Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.6f))
+                        .displayCutoutPadding().padding(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onClose) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Stop viewing", tint = Color.White)
+                    }
+                    Text(s.name, Modifier.weight(1f).padding(start = 4.dp), color = Color.White, maxLines = 1)
+                    if (open && s.canControl) {
+                        if (inControl) {
+                            IconButton(onClick = { if (typing) view?.hideKeyboard() else view?.showKeyboard() }) {
+                                Icon(Icons.Outlined.Keyboard, contentDescription = "Keyboard", tint = Color.White)
+                            }
+                        }
+                        TextButton(onClick = { if (s.control == RemoteScreen.Control.Off) s.takeControl() else s.dropControl() }) {
+                            Text(
+                                when (s.control) {
+                                    RemoteScreen.Control.Off -> "Control"
+                                    RemoteScreen.Control.Asking -> "Cancel"
+                                    RemoteScreen.Control.On -> "Just watch"
+                                },
+                                color = Color.White,
+                            )
+                        }
+                    }
+                    IconButton(onClick = { s.landscape = !s.landscape }) {
+                        Icon(Icons.Outlined.ScreenRotation, contentDescription = "Turn the picture", tint = Color.White)
+                    }
                 }
             }
-        }
-        when (s.state) {
-            RemoteScreen.State.Opening, RemoteScreen.State.Waiting -> Column(
-                Modifier.align(Alignment.Center).padding(32.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                CircularProgressIndicator(Modifier.size(32.dp), color = Color.White)
+            // Taps are the member's now: this brings the bar back.
+            if (inControl && !bar) {
+                IconButton(
+                    onClick = { bar = true },
+                    modifier = Modifier.align(Alignment.TopEnd).displayCutoutPadding().padding(4.dp)
+                        .background(Color.Black.copy(alpha = 0.4f), CircleShape),
+                ) {
+                    Icon(Icons.Outlined.MoreVert, contentDescription = "Show the bar", tint = Color.White)
+                }
+            }
+            val said = if (s.control == RemoteScreen.Control.Asking) "Waiting for ${s.name} to approve" else s.note
+            if (open && said != null) {
                 Text(
-                    if (s.state == RemoteScreen.State.Waiting) "Waiting for ${s.name} to approve"
-                    else "Opening ${s.name}'s screen",
+                    said,
+                    Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(24.dp)
+                        .background(Color.Black.copy(alpha = 0.7f), CircleShape).padding(horizontal = 16.dp, vertical = 8.dp),
                     color = Color.White,
                     textAlign = TextAlign.Center,
                 )
             }
-            RemoteScreen.State.Ended -> Column(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh).navigationBarsPadding().padding(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    s.endText ?: "The session ended",
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                )
-                Button(onClick = onClose) { Text("Close") }
+            when (s.state) {
+                RemoteScreen.State.Opening, RemoteScreen.State.Waiting -> Column(
+                    Modifier.align(Alignment.Center).padding(32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    CircularProgressIndicator(Modifier.size(32.dp), color = Color.White)
+                    Text(
+                        if (s.state == RemoteScreen.State.Waiting) "Waiting for ${s.name} to approve"
+                        else "Opening ${s.name}'s screen",
+                        color = Color.White,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                RemoteScreen.State.Ended -> Column(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh).navigationBarsPadding().padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        s.endText ?: "The session ended",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                    )
+                    Button(onClick = onClose) { Text("Close") }
+                }
+                RemoteScreen.State.Open -> {}
             }
-            RemoteScreen.State.Open -> {}
         }
+        if (inControl && typing) KeyRow(s)
+    }
+}
+
+/** The keys a phone's keyboard lacks. */
+@Composable
+private fun KeyRow(s: RemoteScreen) {
+    Row(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
+            .horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val key: @Composable (String, Int) -> Unit = { label, usage ->
+            TextButton(onClick = { s.key(usage) }) { Text(label) }
+        }
+        key("Esc", Keys.ESC)
+        FilterChip(selected = s.ctrl, onClick = { s.ctrl = !s.ctrl }, label = { Text("Ctrl") })
+        FilterChip(selected = s.alt, onClick = { s.alt = !s.alt }, label = { Text("Alt") })
+        FilterChip(selected = s.sup, onClick = { s.sup = !s.sup }, label = { Text("Super") })
+        key("Tab", Keys.TAB)
+        key("←", Keys.LEFT)
+        key("↑", Keys.UP)
+        key("↓", Keys.DOWN)
+        key("→", Keys.RIGHT)
+        key("Home", Keys.HOME)
+        key("End", Keys.END)
+        key("PgUp", Keys.PAGE_UP)
+        key("PgDn", Keys.PAGE_DOWN)
+        key("Del", Keys.DELETE)
     }
 }

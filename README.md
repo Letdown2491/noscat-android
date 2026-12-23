@@ -9,7 +9,7 @@ account. From your phone you can:
 - open other devices' web services in the phone's browser, and forward
   their other ports (new in 0.8),
 - open a terminal on your computers,
-- see a computer's screen,
+- see a computer's screen and control it,
 - choose who may send things to the phone.
 
 <p align="center">
@@ -87,7 +87,17 @@ relays, connections) to `noscat-debug.log` in the app's files:
 
 ## See a computer's screen
 
-A device that shares its screen (Noscat for Linux on Wayland, **Settings**, **Share this screen**) has a screen button on its row. Tap it, and approve the request on that computer if it asks. Pinch to zoom, drag to move around, double tap to zoom in or out, and tap once for the bar with the rotate button. Back ends the session. In another app the video pauses, and after two minutes the session ends. The phone can only watch for now.
+A device that shares its screen (Noscat for Linux on Wayland, **Settings**, **Share this screen**) has a screen button on its row. Tap it, and approve the request on that computer if it asks. Pinch to zoom, drag to move around, double tap to zoom in or out, and tap once for the bar with the rotate button. Back ends the session. In another app the video pauses, and after two minutes the session ends.
+
+**Control** in the bar asks that computer for its mouse and keyboard, where its desktop allows it (niri, Sway, Hyprland and others like them, not GNOME or KDE yet). Then:
+
+- tap to click, twice for a double click, and press and hold for the right button,
+- tap, then touch again and move, to drag,
+- move two fingers together to scroll, or apart to zoom,
+- move the zoomed picture with one finger,
+- the keyboard button types on the computer, with a row for Esc, Ctrl, Alt, Super (the Windows key), the arrows and others. Ctrl, Alt and Super go with the next key, click or drag.
+
+The button in the corner brings the bar back, where **Just watch** gives control back.
 
 ## Terminal and access
 

@@ -53,6 +53,19 @@ class ViewportTest {
     }
 
     @Test
+    fun theKeyboardLeavesThePictureAlone() {
+        val p = port()
+        p.toggle(540f, 1200f)
+        val (scale, x) = p.scale to p.x
+        p.view(1080, 1300, keep = 1f)
+        assertEquals(scale, p.scale, 0.001f)
+        assertEquals(x, p.x, 0.5f)
+        assertEquals("the place typed at shows", 1300f, p.y + p.height(), 0.5f)
+        p.view(2400, 1080)
+        assertEquals("turned", 1f, p.zoom, 0f)
+    }
+
+    @Test
     fun anotherSizeOfTheSameScreenKeepsThePlace() {
         val p = port()
         p.toggle(540f, 1200f)

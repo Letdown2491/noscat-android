@@ -966,8 +966,9 @@ object ClientHolder {
             // A refusal shows in Activity, which the phone gains in 0.11.0.
             is Event.AccessRequest, is Event.AccessResolved, is Event.AccessRefused,
             is Event.TerminalOpened, is Event.TerminalClosed,
-            // Nor does it share its screen or control others' yet.
-            is Event.ScreenOpened, is Event.ScreenClosed, is Event.ScreenInput, is Event.ScreenInputEnded -> {}
+            // Nor does it share its screen yet.
+            is Event.ScreenOpened, is Event.ScreenClosed, is Event.ScreenInput -> {}
+            is Event.ScreenInputEnded -> main.post { screen?.takeIf { it.peer == event.peer }?.controlEnded() }
             is Event.ScreenWaiting -> main.post {
                 screen?.takeIf { it.peer == event.peer && it.state == RemoteScreen.State.Opening }
                     ?.state = RemoteScreen.State.Waiting
@@ -1559,9 +1560,9 @@ object ClientHolder {
 
     /** View a member's screen: shown at once, and the session starts when
      * the member says yes. */
-    fun openScreen(peer: String, name: String) {
+    fun openScreen(peer: String, name: String, canControl: Boolean) {
         screen?.close()
-        val s = RemoteScreen(peer, name)
+        val s = RemoteScreen(peer, name, canControl)
         screen = s
         val c = client ?: run { s.ended("This phone isn't connected."); return }
         Thread {

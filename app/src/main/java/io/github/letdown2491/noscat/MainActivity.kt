@@ -808,7 +808,7 @@ private fun DevicesScreen(onOpenChat: (String) -> Unit, onInvite: () -> Unit, on
                             { ClientHolder.openTerminal(m.npub, memberLabel(m)) }
                         } else null,
                         onScreen = if (m.screen != ScreenOffer.NONE) {
-                            { ClientHolder.openScreen(m.npub, memberLabel(m)) }
+                            { ClientHolder.openScreen(m.npub, memberLabel(m), m.screen == ScreenOffer.CONTROL) }
                         } else null,
                         blocked = access?.blocked?.contains(m.npub) == true,
                         onAccess = { onAccess(m.npub) },
