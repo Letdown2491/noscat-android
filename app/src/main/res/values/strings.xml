@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="control_label">Noscat: control this phone</string>
+    <string name="control_description">Lets a device of your mesh that sees this phone\'s screen tap, swipe and type on it, once you allow it in Noscat. It does nothing at other times, and Noscat does not read what is on the screen through it.</string>
+</resources>

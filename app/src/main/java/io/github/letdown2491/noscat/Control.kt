@@ -198,6 +198,25 @@ object Keys {
     const val ALT = 0xe2
     const val SUPER = 0xe3
 
+    /** The Android key for one of these; null for modifiers, function keys
+     * and the rest, which a phone has no use for. */
+    fun toAndroid(usage: Int): Int? = when (usage) {
+        ENTER -> KeyEvent.KEYCODE_ENTER
+        BACKSPACE -> KeyEvent.KEYCODE_DEL
+        TAB -> KeyEvent.KEYCODE_TAB
+        0x2c -> KeyEvent.KEYCODE_SPACE
+        HOME -> KeyEvent.KEYCODE_MOVE_HOME
+        PAGE_UP -> KeyEvent.KEYCODE_PAGE_UP
+        DELETE -> KeyEvent.KEYCODE_FORWARD_DEL
+        END -> KeyEvent.KEYCODE_MOVE_END
+        PAGE_DOWN -> KeyEvent.KEYCODE_PAGE_DOWN
+        RIGHT -> KeyEvent.KEYCODE_DPAD_RIGHT
+        LEFT -> KeyEvent.KEYCODE_DPAD_LEFT
+        DOWN -> KeyEvent.KEYCODE_DPAD_DOWN
+        UP -> KeyEvent.KEYCODE_DPAD_UP
+        else -> null
+    }
+
     /** An Android key that types nothing; null for the others. */
     fun of(keyCode: Int): Int? = when (keyCode) {
         KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> ENTER

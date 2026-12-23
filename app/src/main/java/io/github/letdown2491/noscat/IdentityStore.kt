@@ -148,6 +148,14 @@ object AppPrefs {
             .edit(commit = true) { putBoolean(KEY_DISCONNECTED, value) }
     }
 
+    /** The user lets members ask to see this phone's screen (0.12.0). */
+    fun shareScreen(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("share_screen", false)
+
+    fun setShareScreen(context: Context, value: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean("share_screen", value) }
+    }
+
     private const val KEY_DEVICE_NAME = "device_name"
 
     /** The user-chosen device name, or null (fall back to the model). */

@@ -164,13 +164,22 @@ object ThemeState {
 }
 
 @Composable
+private fun isDark(): Boolean = when (ThemeState.mode) {
+    AppPrefs.THEME_LIGHT -> false
+    AppPrefs.THEME_SYSTEM -> isSystemInDarkTheme()
+    else -> true
+}
+
+/** The app's colors for a question outside its main window. */
+@Composable
+internal fun ShareTheme(content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = noscatColors(isDark()), content = content)
+}
+
+@Composable
 private fun NoscatApp() {
     val view = LocalView.current
-    val dark = when (ThemeState.mode) {
-        AppPrefs.THEME_LIGHT -> false
-        AppPrefs.THEME_SYSTEM -> isSystemInDarkTheme()
-        else -> true
-    }
+    val dark = isDark()
     // Status and navigation bar icons follow the theme.
     SideEffect {
         val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
@@ -1504,6 +1513,8 @@ private fun SettingsScreen(
         }
 
         NetworkCard()
+
+        ScreenCard()
 
         AccessSummaryCard(onOpen = onAccess)
 

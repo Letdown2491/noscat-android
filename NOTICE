@@ -5,3 +5,7 @@ This app includes the terminal-emulator and terminal-view libraries from
 Termux (https://github.com/termux/termux-app), derived from Terminal
 Emulator for Android, under the Apache License 2.0:
 https://www.apache.org/licenses/LICENSE-2.0
+
+Acting on this phone as one continuing finger (Hands.kt) follows the
+approach of remote-phone (https://github.com/dpk404/remote-phone),
+under the MIT License.

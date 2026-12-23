@@ -50,8 +50,9 @@ import uniffi.noscat.AccessGroup
 import uniffi.noscat.AccessRule
 
 // Access (0.10.0): who may do what to this phone. A phone serves no
-// services and hosts no terminal, so sending things (files, chat,
-// clipboard) is the one permission; above it, Block refuses everything
+// services and hosts no terminal, so there is sending things (files, chat,
+// clipboard) and, while it shares its screen (0.12.0, `Share.kt`), seeing
+// and controlling it; above them, Block refuses everything
 // from a device without removing it from the mesh. Two tabs: Devices
 // (a list, then one device) and Defaults (for devices without rules of
 // their own). Opened from Settings, or straight to a device from its
@@ -65,6 +66,9 @@ data class AccessSnapshot(
     val send: Map<String, Boolean>,
     val custom: Set<String>,
     val blocked: Set<String>,
+    /** Seeing the screen and controlling it: the defaults (null) and each
+     * device's effective rules. */
+    val screen: Map<String?, Pair<AccessRule, AccessRule>>,
 ) {
     fun summary(): String {
         val parts = mutableListOf(
@@ -92,6 +96,10 @@ fun rememberAccess(): AccessSnapshot? {
                 send = keys.associateWith { (ClientHolder.accessOf(it) ?: defaults).send == AccessRule.ALLOW },
                 custom = ClientHolder.accessCustom(),
                 blocked = ClientHolder.blocked(),
+                screen = (keys + null).associateWith { k ->
+                    val r = k?.let { ClientHolder.accessOf(it) } ?: defaults
+                    r.screen to r.screenControl
+                },
             )
         }
     }
@@ -242,10 +250,13 @@ private fun AccessDevice(npub: String, access: AccessSnapshot) {
                         run { ClientHolder.setAccess(npub, AccessGroup.SEND, if (allow) AccessRule.ALLOW else AccessRule.DENY) }
                     }
                 }
+                ScreenRules(access.screen[npub] ?: access.screen[null], enabled = !blocked, mayAllow = true) { group, rule ->
+                    run { ClientHolder.setAccess(npub, group, rule) }
+                }
             }
         }
         Text(
-            "This phone offers no services and no terminal, so sending is the only permission here. The rules stay on this phone.",
+            "This phone offers no services and no terminal. The rules stay on this phone.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -292,6 +303,9 @@ private fun AccessDefaults(access: AccessSnapshot) {
                     if (follow.isEmpty()) apply(allow) else pending = allow
                 }
             }
+            ScreenRules(access.screen[null], enabled = true, mayAllow = false) { group, rule ->
+                scope.launch { changeOrSay(context, "Couldn't change it") { ClientHolder.setAccess(null, group, rule) } }
+            }
         }
     }
 
@@ -313,6 +327,87 @@ private fun AccessDefaults(access: AccessSnapshot) {
             },
             dismissButton = { TextButton(onClick = { pending = null }) { Text("Cancel") } },
         )
+    }
+}
+
+/** Seeing this phone's screen and controlling it, while it is shared. Being
+ * let in without a question is for chosen devices ([mayAllow]), as on the
+ * desktop. */
+@Composable
+private fun ScreenRules(
+    rules: Pair<AccessRule, AccessRule>?,
+    enabled: Boolean,
+    mayAllow: Boolean,
+    onChange: (AccessGroup, AccessRule) -> Unit,
+) {
+    if (rules == null || !AppPrefs.shareScreen(LocalContext.current)) return
+    for ((group, rule, title, text) in listOf(
+        Quad(AccessGroup.SCREEN, rules.first, "See this screen", "Android asks every time, with Allow too"),
+        Quad(AccessGroup.SCREEN_CONTROL, rules.second, "Control this phone", "While it sees the screen"),
+    )) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            val choices = listOfNotNull(
+                (AccessRule.ALLOW to "Allow").takeIf { mayAllow || rule == AccessRule.ALLOW },
+                AccessRule.ASK to "Ask",
+                AccessRule.DENY to "Block",
+            )
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                choices.forEachIndexed { i, (value, label) ->
+                    SegmentedButton(
+                        selected = rule == value,
+                        enabled = enabled,
+                        onClick = { if (rule != value) onChange(group, value) },
+                        shape = SegmentedButtonDefaults.itemShape(i, choices.size),
+                    ) { Text(label) }
+                }
+            }
+        }
+    }
+}
+
+private data class Quad(val group: AccessGroup, val rule: AccessRule, val title: String, val text: String)
+
+/** Settings' Screen card: sharing this phone's screen, and what control of
+ * it needs. */
+@Composable
+fun ScreenCard() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var on by remember { mutableStateOf(AppPrefs.shareScreen(context)) }
+    // Read again on each return: it is changed in Android's settings.
+    val hands = remember(ClientHolder.resumes) { Hands.isOn(context) }
+    SettingsCard("Screen") {
+        SettingRow(
+            "Share this phone's screen",
+            "Your devices can ask to see it. You are asked every time, and nothing is shared until you say yes.",
+        ) {
+            Switch(checked = on, onCheckedChange = { v ->
+                on = v
+                AppPrefs.setShareScreen(context, v)
+                scope.launch(Dispatchers.IO) { ClientHolder.client?.let { Share.offer(context, it) } }
+            })
+        }
+        if (on) {
+            SettingRow(
+                "Control from your devices",
+                when {
+                    android.os.Build.VERSION.SDK_INT < 33 && hands -> "On, without typing: that needs Android 13."
+                    hands -> "On. Each device still needs your yes, or a rule in Access."
+                    else -> "To tap and type here, turn on Noscat under Accessibility in Android's settings. " +
+                        "If Android calls it restricted, open Noscat's App info first, then Allow restricted settings in its menu."
+                },
+            ) {
+                OutlinedButton(onClick = {
+                    runCatching {
+                        context.startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    }.onFailure { toast(context, "Couldn't open Android's settings") }
+                }) { Text(if (hands) "Change" else "Open") }
+            }
+        }
     }
 }
 

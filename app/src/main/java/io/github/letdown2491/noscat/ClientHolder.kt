@@ -841,6 +841,7 @@ object ClientHolder {
                 Thread {
                     try {
                         val out = outDir()
+                        Share.offer(appContext!!, c)
                         c.up(out, null)
                         // Restarted or disconnected meanwhile: this client
                         // is not the one running.
@@ -961,13 +962,10 @@ object ClientHolder {
             is Event.MeshLeft -> syncRoster()
             is Event.ServicesChanged -> refreshServices()
             is Event.MeshChangeUndone -> {}
-            // A phone hosts no terminal and asks nobody: the prompts are
-            // never enabled, so these do not arrive.
-            // A refusal shows in Activity, which the phone gains in 0.11.0.
-            is Event.AccessRequest, is Event.AccessResolved, is Event.AccessRefused,
-            is Event.TerminalOpened, is Event.TerminalClosed,
-            // Nor does it share its screen yet.
-            is Event.ScreenOpened, is Event.ScreenClosed, is Event.ScreenInput -> {}
+            // A phone hosts no terminal: it asks about its screen alone.
+            is Event.AccessRequest, is Event.AccessResolved,
+            is Event.ScreenOpened, is Event.ScreenClosed, is Event.ScreenInput -> Share.onEvent(event)
+            is Event.AccessRefused, is Event.TerminalOpened, is Event.TerminalClosed -> {}
             is Event.ScreenInputEnded -> main.post { screen?.takeIf { it.peer == event.peer }?.controlEnded() }
             is Event.ScreenWaiting -> main.post {
                 screen?.takeIf { it.peer == event.peer && it.state == RemoteScreen.State.Opening }
@@ -1459,7 +1457,10 @@ object ClientHolder {
         is Event.TerminalClosed -> "terminal of ${event.peer} closed"
         is Event.TerminalOutput -> ""
         is Event.ScreenWaiting -> "waiting for ${nameOf(event.peer)} to approve"
-        is Event.ScreenOpened, is Event.ScreenClosed, is Event.ScreenInput, is Event.ScreenInputEnded -> ""
+        is Event.ScreenOpened -> "${nameOf(event.peer)} sees this phone's screen"
+        is Event.ScreenClosed -> "${nameOf(event.peer)} no longer sees this phone's screen"
+        is Event.ScreenInput -> "${nameOf(event.peer)} ${if (event.on) "controls this phone" else "no longer controls this phone"}"
+        is Event.ScreenInputEnded -> ""
         is Event.TerminalExited -> "terminal ended: " + (event.code?.let { "exit $it" } ?: event.error.orEmpty())
     }
 
