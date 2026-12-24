@@ -17,21 +17,6 @@ class ShareTest {
     }
 
     @Test
-    fun theRateFallsQuicklyAndComesBackSlowly() {
-        val r = Rate(1080, 2424, 0L)
-        val full = r.kbps
-        assertNull(r.note(true, 1_000))
-        assertNull(r.note(true, 1_200))
-        assertEquals(full * 7 / 10, r.note(true, 1_250))
-        assertNull("not again at once", r.note(true, 1_300))
-        assertNull(r.note(false, 1_600))
-        assertNull(r.note(false, 5_000))
-        assertEquals(full * 7 / 10 * 5 / 4, r.note(false, 5_600))
-        repeat(50) { r.note(true, 10_000L + it * 300) }
-        assertEquals(400, r.kbps)
-    }
-
-    @Test
     fun keysMeanWhatAPhoneCanDo() {
         val k = HeldKeys()
         assertEquals(HeldKeys.Act.Back, k.change(Keys.ESC, true))

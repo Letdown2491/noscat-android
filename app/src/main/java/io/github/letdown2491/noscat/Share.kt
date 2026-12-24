@@ -570,29 +570,36 @@ private class Capture(context: Context, private val projection: MediaProjection,
 
     private fun send(stream: ScreenStream) {
         var size = 0 to 0
-        var rate = Rate(0, 0, 0L)
+        var kbps = 0
+        var room = 0 to 0
         var looked = 0L
         val info = MediaCodec.BufferInfo()
         while (!over) {
             val now = SystemClock.elapsedRealtime()
             val wanted = limits
-            if (now - looked >= LOOK_MS || size.first == 0) {
+            val paused = wanted.maxFps.toInt() == 0
+            if (now - looked >= LOOK_MS || room.first == 0) {
                 looked = now
                 val m = metrics()
-                val fitted = fit(m.widthPixels, m.heightPixels, wanted.maxWidth.toInt(), wanted.maxHeight.toInt())
-                if (fitted != size && wanted.maxFps.toInt() > 0) {
-                    size = fitted
-                    rate = Rate(size.first, size.second, now)
+                room = fit(m.widthPixels, m.heightPixels, wanted.maxWidth.toInt(), wanted.maxHeight.toInt())
+            }
+            val behind = !stream.ready()
+            if (!paused) {
+                val plan = stream.plan(behind, room.first.toUInt(), room.second.toUInt(), FPS.toUInt()) ?: break
+                val planned = plan.width.toInt() to plan.height.toInt()
+                val rate = plan.kbps.toInt()
+                if (planned != size) {
+                    size = planned
                     // A new encoder starts with a keyframe.
                     keyframe = false
-                    restart(size.first, size.second, m.densityDpi, rate.kbps)
+                    restart(size.first, size.second, metrics().densityDpi, rate)
                     stream.format(size.first.toUShort(), size.second.toUShort())
+                } else if (rate != kbps) {
+                    set(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, rate * 1000)
                 }
+                kbps = rate
             }
-            val paused = wanted.maxFps.toInt() == 0
-            val behind = !stream.ready()
             attach(!paused && !behind)
-            if (!paused) rate.note(behind, now)?.let { set(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, it * 1000) }
             if (keyframe && !paused) {
                 keyframe = false
                 set(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0)
@@ -715,37 +722,3 @@ internal fun fit(width: Int, height: Int, maxWidth: Int, maxHeight: Int): Pair<I
 
 private const val LONGEST = 2560
 private const val SMALLEST = 32
-
-/** The bitrate, as on the desktop: down quickly while the viewer cannot
- * keep up, back up slowly once it can. */
-internal class Rate(width: Int, height: Int, now: Long) {
-    private val most = (width.toLong() * height * 30 * 12 / 100_000).coerceIn(1_000, 16_000).toInt()
-    var kbps = most
-        private set
-    private var behindSince: Long? = null
-    private var changed = now
-
-    /** The new rate, when it changes. */
-    fun note(behind: Boolean, now: Long): Int? {
-        val next = if (behind) {
-            val since = behindSince ?: now.also { behindSince = it }
-            if (now - maxOf(since, changed) < BEHIND_MS) return null
-            maxOf(kbps * 7 / 10, LEAST)
-        } else {
-            behindSince?.let { if (now - it >= BEHIND_MS) changed = now }
-            behindSince = null
-            if (now - changed < STEADY_MS) return null
-            min(kbps * 5 / 4, most)
-        }
-        changed = now
-        if (next == kbps) return null
-        kbps = next
-        return next
-    }
-
-    private companion object {
-        const val BEHIND_MS = 250L
-        const val STEADY_MS = 4_000L
-        const val LEAST = 400
-    }
-}
