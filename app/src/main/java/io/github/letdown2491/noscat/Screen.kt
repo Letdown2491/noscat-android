@@ -67,6 +67,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
@@ -110,6 +111,9 @@ class RemoteScreen(val peer: String, val name: String, val canControl: Boolean) 
         private set
     /** Why there is no control, for a moment. */
     var note: String? by mutableStateOf(null)
+    /** The device that relays the session now; null when it is direct. */
+    var through: String? by mutableStateOf(null)
+        private set
     /** Sticky modifiers from the key row: they go with the next key
      * or click. */
     var ctrl by mutableStateOf(false)
@@ -265,6 +269,12 @@ class RemoteScreen(val peer: String, val name: String, val canControl: Boolean) 
         val v = view ?: return
         // Shut down once it ended.
         runCatching { io.execute { runCatching { call(v) } } }
+    }
+
+    /** Look up who relays the session: it can change at any time. */
+    fun checkRoute() = tell { v ->
+        val name = v.through()?.let(ClientHolder::nameOf)
+        main.post { through = name }
     }
 
     /** Main thread: there is something to draw on. */
@@ -807,6 +817,12 @@ fun ScreenScreen(s: RemoteScreen, onClose: () -> Unit) {
         }
     }
     LaunchedEffect(inControl) { if (!inControl) view?.hideKeyboard() }
+    LaunchedEffect(open) {
+        while (open) {
+            s.checkRoute()
+            delay(5000)
+        }
+    }
     LaunchedEffect(open, bar, s.control) {
         if (open && bar && s.control != RemoteScreen.Control.Asking) {
             delay(4000)
@@ -829,7 +845,15 @@ fun ScreenScreen(s: RemoteScreen, onClose: () -> Unit) {
                     IconButton(onClick = onClose) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Stop viewing", tint = Color.White)
                     }
-                    Text(s.name, Modifier.weight(1f).padding(start = 4.dp), color = Color.White, maxLines = 1)
+                    Column(Modifier.weight(1f).padding(start = 4.dp)) {
+                        Text(s.name, color = Color.White, maxLines = 1)
+                        s.through?.takeIf { open }?.let {
+                            Text(
+                                "Through $it", color = Color.White.copy(alpha = 0.7f), maxLines = 1,
+                                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
                     if (open && s.canControl) {
                         if (inControl) {
                             IconButton(onClick = { if (typing) view?.hideKeyboard() else view?.showKeyboard() }) {
