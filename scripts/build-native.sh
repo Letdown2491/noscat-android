@@ -7,7 +7,7 @@
 # mounted into the container because the host has no Rust toolchain.
 #
 # Usage:
-#   scripts/build-native.sh [version]   # build the published crate; default 0.11.0
+#   scripts/build-native.sh [version]   # build the published crate; default 0.12.0
 #   scripts/build-native.sh local       # build from a noscat checkout
 #                                       # (NOSCAT_DIR overrides, default ~/Documents/noscat)
 #   PROFILE=release scripts/build-native.sh ...   # optimized (LTO), for release APKs
@@ -66,7 +66,7 @@ if [ "${1:-}" = "local" ]; then
   exit 0
 fi
 
-NFFI_VERSION="${1:-0.11.0}"
+NFFI_VERSION="${1:-0.12.0}"
 
 # noscat-ffi 0.8 to 0.10 names the FIPS crate without noscat's fixes, so
 # patch it to noscat's copy at the same tag. Later ones name

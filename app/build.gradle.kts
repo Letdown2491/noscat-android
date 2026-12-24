@@ -21,8 +21,8 @@ android {
         // versionName shares noscat's major.minor (0.7 runs noscat 0.7);
         // the patch counts app-only releases. versionCode goes up with
         // every release.
-        versionCode = 15
-        versionName = "0.11.0"
+        versionCode = 16
+        versionName = "0.12.0"
         // noscat-ffi is built for arm64 only, so leave out the other ABIs
         // that dependencies bring; a 32-bit phone must not install an APK
         // that crashes without libnoscat_ffi.so.

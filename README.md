@@ -20,7 +20,7 @@ account. From your phone you can:
   <img src="docs/services.png" width="200" alt="Services before any device offers one: the other devices' services show here, ready to open or forward">
 </p>
 
-Version 0.11.0 runs Noscat 0.11.0.
+Version 0.12.0 runs Noscat 0.12.0.
 
 ## Install
 
@@ -152,7 +152,7 @@ Two steps: the native bridge, then the app.
    `app/src/main/jniLibs/`, and regenerates the Kotlin bindings):
 
    ```
-   ./scripts/build-native.sh            # the published noscat-ffi (default 0.11.0)
+   ./scripts/build-native.sh            # the published noscat-ffi (default 0.12.0)
    ./scripts/build-native.sh local      # or unreleased changes in ~/Documents/noscat
    ```
 
