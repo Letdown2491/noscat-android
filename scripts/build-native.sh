@@ -27,12 +27,18 @@ esac
 NDK="$HOME/Android/Sdk/ndk/27.2.12479018"
 [ -d "$NDK" ] || { echo "NDK not found at $NDK" >&2; exit 1; }
 
+# Some phones use 16 KB memory pages and cannot load a library laid out for
+# 4 KB ones; 16 KB works on both. NDK 27 still defaults to 4 KB. (No spaces:
+# COMMON_ENV is split into words.)
+PAGES="-Clink-arg=-Wl,-z,max-page-size=16384"
+
 API=26
 COMMON_ENV="-v noscat-cargo-home:/usr/local/cargo:z -v \"$NDK:/ndk:z\" \
   -e NDK_HOME=/ndk \
   -e CC_aarch64_linux_android=/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android${API}-clang \
   -e AR_aarch64_linux_android=/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar \
-  -e CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android${API}-clang"
+  -e CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android${API}-clang \
+  -e CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS=$PAGES"
 
 if [ "${1:-}" = "local" ]; then
   NOSCAT_DIR="${NOSCAT_DIR:-$HOME/Documents/noscat}"

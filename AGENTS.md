@@ -202,7 +202,8 @@ JAVA_HOME=$(echo ~/opt/jdk-21*) ./gradlew :app:assembleDebug --no-daemon
 ```
 
 Toolchain on this machine (installed by hand, nothing on the immutable host):
-- Since 0.11.0: Gradle 9.9.4, AGP 9.5.3 with its built-in Kotlin, Kotlin 2.5.0, compileSdk 37.2. targetSdk stays 36: 37 asks the user for a new permission before an app may use the home network, so it is a release of its own.
+- Since 0.11.0: Gradle 9.9.4, AGP 9.5.3 with its built-in Kotlin, Kotlin 2.5.0, compileSdk 37.2. targetSdk stays 36: 37 asks the user for a new permission before an app may use the home network, so it comes with 0.13.0, whose Bluetooth needs the same permission group (noscat's `docs/plan-0.13.0.md`).
+- Every native library in the APK must be laid out for 16 KB memory pages, which some newer phones use (it works on 4 KB ones too). `build-native.sh` sets it for ours; Termux's `libtermux.so` has 4 KB and only starts local shells, so `app/build.gradle.kts` leaves it out. After adding a dependency with native code, check each `.so` in the APK with the NDK's `llvm-readelf -lW`: every LOAD line must end in 0x4000 or more.
 - JDK 21 and Gradle 8.10.2 unpacked in `~/opt` (Gradle was only needed to generate
   the wrapper; use `./gradlew` for everything else).
 - Android SDK at `~/Android/Sdk` (installed by Studio's first-run wizard), with

@@ -15,7 +15,8 @@ android {
         applicationId = "io.github.letdown2491.noscat"
         minSdk = 26
         // Not 37 yet: an app that targets Android 17 needs the user's
-        // permission to reach devices on the home network.
+        // permission to reach devices on the home network. It comes with
+        // noscat 0.13, whose Bluetooth asks for the same permission group.
         targetSdk = 36
         // versionName shares noscat's major.minor (0.7 runs noscat 0.7);
         // the patch counts app-only releases. versionCode goes up with
@@ -59,6 +60,13 @@ android {
 
     buildFeatures {
         compose = true
+    }
+
+    // Termux's library only starts local shells, which this app never does,
+    // and it is laid out for 4 KB memory pages, so phones with 16 KB pages
+    // would warn about it.
+    packaging {
+        jniLibs.excludes += "**/libtermux.so"
     }
 
     // Known findings live in the baseline, so lint flags only new ones:

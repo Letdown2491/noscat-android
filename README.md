@@ -9,7 +9,8 @@ account. From your phone you can:
 - open other devices' web services in the phone's browser, and forward
   their other ports (new in 0.8),
 - open a terminal on your computers,
-- see a computer's screen and control it,
+- see a computer's screen and control it, or show and control this phone's
+  screen from a computer,
 - choose who may send things to the phone.
 
 <p align="center">
@@ -98,6 +99,23 @@ A device that shares its screen (Noscat for Linux on Wayland, **Settings**, **Sh
 - the keyboard button types on the computer, with a row for Esc, Ctrl, Alt, Super (the Windows key), the arrows and others. Ctrl, Alt and Super go with the next key, click or drag.
 
 The button in the corner brings the bar back, where **Just watch** gives control back.
+
+While the two devices can't connect directly, the bar says **Through** and the name of the device that passes the session on. That device can't see the picture, but all of the session's data goes through it.
+
+## Show this phone's screen
+
+Turn on **Settings**, **Share this phone's screen**, and your other devices can ask to see it, for example from Noscat for desktop. The phone asks you every time, whatever the rules in Access say, and then Android asks once more. While a device is watching, a notification names it and has **Stop**.
+
+To let a device tap and type here too:
+
+1. In **Settings**, press **Open** under **Control from your devices**, and turn on Noscat in Android's Accessibility settings. If Android calls it a restricted setting, open Noscat's **App info**, choose **Allow restricted settings** in its menu, and try again.
+2. When a device asks for control, allow it. The notification then also has **Stop control**.
+
+A device in control can do anything you can on this phone, so allow only your own. Typing needs Android 13 or later; before that, control works without a keyboard. Noscat uses the accessibility service only for this, and does not read the screen through it.
+
+## Mobile data
+
+A screen session uses more data the more the picture moves. In our tests a phone screen that barely changed used about 100 MB an hour, and a computer's screen in constant motion 2.7 to 4.4 GB. On a slow connection Noscat lowers the quality, and uses less.
 
 ## Terminal and access
 
