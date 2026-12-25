@@ -17,6 +17,7 @@ description: |
   - Chat with your other devices, send and receive files, and share your clipboard.
   - Open the web services running on your devices in the phone's browser, and forward their other ports.
   - Open a terminal on your computers.
+  - See and control a Linux computer's screen, or show this phone's screen to a computer and let it take control.
   - Choose which devices may send things to the phone.
 
   **How it works**
@@ -25,7 +26,7 @@ description: |
 
   **Getting started**
 
-  A mesh is created on a computer with the Noscat command line tool (`noscat mesh create`). Then scan its pairing code in the app to join. The command line tool and the desktop app for Linux are at https://nos.cat.
+  A mesh is created on a computer, with the Noscat desktop app for Linux or the command line tool. Then scan its pairing code in the app to join. The command line tool and the desktop app for Linux are at https://nos.cat.
 
   Needs a 64-bit ARM phone with Android 8.0 or later. Free and open source under the MIT license.
 license: MIT
